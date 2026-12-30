@@ -1,0 +1,14 @@
+/target/
+**/.winc-bin/
+.DS_Store
+.env
+.env.*
+*.sqlquay-result
+connections.json
+connections.lock
+bindings/
+*.stopped
+*.log
+*.zip
+*.pem
+*.key

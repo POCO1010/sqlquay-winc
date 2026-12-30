@@ -1,0 +1,321 @@
+//! Local SelectDB bookmarks. Never persist a URL, password or arbitrary parameters.
+use crate::secret_storage;
+use crate::server::{Kind, Server, Tls};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{self, Write},
+    path::PathBuf,
+};
+
+pub(crate) fn path() -> io::Result<PathBuf> {
+    #[cfg(target_os = "macos")]
+    let base = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .map(|home| home.join("Library/Application Support"));
+    #[cfg(windows)]
+    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    #[cfg(target_os = "linux")]
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
+    let dir = base
+        .filter(|p| p.is_absolute())
+        .ok_or(io::ErrorKind::NotFound)?;
+    Ok(dir.join("winc/poco1010.sqlquay/connections.json"))
+}
+
+#[derive(Default)]
+pub struct Book {
+    pub entries: Vec<(Server, bool)>,
+    pub last: Option<usize>,
+    recent: Vec<usize>,
+}
+
+impl Book {
+    pub fn index(&self, server: &Server) -> Option<usize> {
+        self.entries.iter().position(|(s, _)| same(s, server))
+    }
+
+    pub fn selected(&self) -> Option<&(Server, bool)> {
+        self.last.and_then(|i| self.entries.get(i))
+    }
+
+    fn connected(&mut self, i: usize) {
+        self.recent.retain(|&old| old != i);
+        self.recent.insert(0, i);
+        self.last = Some(i);
+    }
+
+    fn remove(&mut self, i: usize) {
+        self.entries.remove(i);
+        self.recent.retain(|&old| old != i);
+        for index in &mut self.recent {
+            if *index > i {
+                *index -= 1;
+            }
+        }
+        self.last = self.recent.first().copied();
+    }
+}
+
+pub fn same(a: &Server, b: &Server) -> bool {
+    a.parts() == b.parts() && a.tls().ok() == b.tls().ok()
+}
+
+pub fn label(server: &Server) -> String {
+    let (_, host, port, user, db) = server.parts();
+    let tls = match server.tls() {
+        Ok(Tls::Prefer) => "",
+        Ok(Tls::Require) => " · TLS",
+        Ok(Tls::Verify) => crate::tr("tls.verified"),
+        _ => crate::tr("tls.off"),
+    };
+    let host = host.trim_end_matches(".selectdbfe.rds.aliyuncs.com");
+    format!("{db} · {user} · {host}:{port}{tls}")
+}
+
+fn invalid() -> &'static str {
+    crate::tr("profile.invalid")
+}
+const LIMIT: usize = 1024 * 1024;
+
+pub fn load() -> Result<Book, &'static str> {
+    let path = path().map_err(|_| invalid())?;
+    match path.symlink_metadata() {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Book::default()),
+        Ok(m) if m.is_file() && m.len() <= LIMIT as u64 => (),
+        _ => return Err(invalid()),
+    }
+    parse(serde_json::from_slice(&fs::read(path).map_err(|_| invalid())?).map_err(|_| invalid())?)
+}
+
+fn parse(v: Value) -> Result<Book, &'static str> {
+    let (rows, last) = if let Some(rows) = v["connections"].as_array() {
+        let last = if v["last"].is_null() {
+            None
+        } else {
+            Some(
+                v["last"]
+                    .as_u64()
+                    .filter(|n| *n < rows.len() as u64)
+                    .ok_or(invalid())? as usize,
+            )
+        };
+        (rows.as_slice(), last)
+    } else {
+        (std::slice::from_ref(&v), Some(0))
+    };
+    let recent = match v.get("recent") {
+        None => last.into_iter().collect(),
+        Some(r) => serde_json::from_value::<Vec<usize>>(r.clone()).map_err(|_| invalid())?,
+    };
+    if recent.first().copied() != last || recent.iter().any(|&i| i >= rows.len()) {
+        return Err(invalid());
+    }
+    let mut book = Book {
+        entries: Vec::new(),
+        last,
+        recent,
+    };
+    for row in rows {
+        let server = decode(row).ok_or(invalid())?;
+        let remembered = row["keychain"].as_bool().unwrap_or(false);
+        if remembered && secret_storage::account(&server).is_none() {
+            return Err(invalid());
+        }
+        book.entries.push((server, remembered));
+    }
+    Ok(book)
+}
+
+fn decode(v: &Value) -> Option<Server> {
+    let port = v["port"].as_str()?.parse::<u16>().ok().filter(|p| *p > 0)?;
+    let db = v["database"].as_str()?;
+    if db.is_empty() || db.contains(['/', '?', '#', '@']) {
+        return None;
+    }
+    let s = Server::from_parts(
+        Kind::Mysql,
+        v["host"].as_str()?,
+        Some(port),
+        v["user"].as_str()?,
+        "",
+        db,
+    )?;
+    if !s.selectdb() {
+        return None;
+    }
+    match v["tls"].as_str()? {
+        "prefer" => Some(s),
+        mode @ ("disable" | "require" | "verify-full") => {
+            Server::parse(&format!("{}?sslmode={mode}", s.without_password()))
+        }
+        _ => None,
+    }
+}
+
+pub fn connect(server: Server) -> Result<Server, &'static str> {
+    if !server.selectdb() || server.has_password() {
+        return Ok(server);
+    }
+    let book = load()?;
+    if let Some(i) = book.index(&server)
+        && book.entries[i].1
+    {
+        let id = secret_storage::account(&server).ok_or(invalid())?;
+        return secret_storage::apply(server, &id);
+    }
+    Ok(server)
+}
+
+// Serialise changes across Winc windows, always reading the latest book under lock.
+fn writer() -> Result<fs::File, &'static str> {
+    let path = path().map_err(|_| invalid())?;
+    fs::create_dir_all(path.parent().unwrap()).map_err(|_| invalid())?;
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path.with_extension("lock"))
+        .map_err(|_| invalid())?;
+    file.try_lock().map_err(|_| crate::tr("profile.busy"))?;
+    Ok(file)
+}
+
+pub fn success(server: &Server) -> Result<(), &'static str> {
+    if !server.selectdb() {
+        return Ok(());
+    }
+    let _lock = writer()?;
+    let mut book = load()?;
+    if let Some(i) = book.index(server)
+        && book.last != Some(i)
+    {
+        book.connected(i);
+        write(&book).map_err(|_| crate::tr("profile.recent"))?;
+    }
+    Ok(())
+}
+
+pub fn save(server: &Server, secret: Option<&str>) -> Result<Book, &'static str> {
+    let _lock = writer()?;
+    let mut book = load()?;
+    let clean = decode(&encode(server, false)?)
+        .filter(|s| same(s, server))
+        .ok_or(invalid())?;
+    let i = match book.index(server) {
+        Some(i) => i,
+        None => {
+            book.entries.push((clean, false));
+            book.entries.len() - 1
+        }
+    };
+    if let Some(password) = secret {
+        if password.is_empty() {
+            return Err(crate::tr("profile.password"));
+        }
+        let id = secret_storage::account(server).ok_or(crate::tr("profile.required"))?;
+        secret_storage::store(&id, password)?;
+        if book.entries[i].1 {
+            return Ok(book);
+        }
+        book.entries[i].1 = true;
+        if write(&book).is_err() {
+            secret_storage::remove(&id)?;
+            return Err(crate::tr("profile.rollback"));
+        }
+    } else {
+        write(&book).map_err(|_| crate::tr("profile.write"))?;
+    }
+    Ok(book)
+}
+
+pub fn forget(server: &Server) -> Result<Book, &'static str> {
+    let _lock = writer()?;
+    let mut book = load()?;
+    let i = book.index(server).ok_or(crate::tr("profile.gone"))?;
+    if book.entries[i].1 {
+        secret_storage::remove(&secret_storage::account(server).ok_or(invalid())?)?;
+    }
+    book.remove(i);
+    write(&book).map_err(|_| crate::tr("profile.remove"))?;
+    Ok(book)
+}
+
+fn encode(server: &Server, remembered: bool) -> Result<Value, &'static str> {
+    let (_, host, port, user, database) = server.parts();
+    let tls = match server.tls().map_err(|_| invalid())? {
+        Tls::Off => "disable",
+        Tls::Prefer => "prefer",
+        Tls::Require => "require",
+        Tls::Verify => "verify-full",
+    };
+    Ok(
+        json!({"host":host,"port":port,"user":user,"database":database,"tls":tls,"keychain":remembered}),
+    )
+}
+
+fn write(book: &Book) -> io::Result<()> {
+    let rows = book
+        .entries
+        .iter()
+        .map(|(s, p)| encode(s, *p))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(io::Error::other)?;
+    let v = json!({"connections":rows,"last":book.last,"recent":book.recent});
+    if v.to_string().len() > LIMIT {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let path = path()?;
+    fs::create_dir_all(path.parent().unwrap())?;
+    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut options = fs::OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.write(true).create_new(true).open(&temp)?;
+    let result = file
+        .write_all(v.to_string().as_bytes())
+        .and_then(|_| file.sync_all())
+        .and_then(|_| fs::rename(&temp, &path));
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn sample(db: &str) -> Value {
+        json!({"host":"sample.selectdbfe.rds.aliyuncs.com","port":"9030",
+               "user":"demo","database":db,"tls":"prefer","keychain":true})
+    }
+
+    #[test]
+    fn saved_is_not_connected_and_deletion_restores_history() {
+        let mut book =
+            parse(json!({"connections":[sample("a"),sample("b"),sample("c")],"last":null}))
+                .unwrap();
+        assert!(book.selected().is_none());
+        book.connected(0);
+        book.connected(2);
+        book.connected(1);
+        book.connected(2);
+        book.remove(0);
+        assert_eq!(book.selected().unwrap().0.parts().4, "c");
+        book.remove(1);
+        assert_eq!(book.selected().unwrap().0.parts().4, "b");
+        book.remove(0);
+        assert!(book.selected().is_none());
+    }
+    #[test]
+    fn legacy_and_invalid_indexes() {
+        assert_eq!(parse(sample("a")).unwrap().last, Some(0));
+        let legacy = json!({"connections":[sample("a"),sample("b")],"last":1});
+        assert_eq!(parse(legacy).unwrap().recent, [1]);
+        assert!(parse(json!({"connections":[sample("a")],"last":0,"recent":[0,4]})).is_err());
+    }
+}

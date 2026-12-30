@@ -1,0 +1,41 @@
+# SQLQuay for Winc
+
+English · [简体中文](README.zh-CN.md)
+
+Browse SQLite files, PostgreSQL, MySQL, MariaDB and Alibaba Cloud SelectDB in Winc. Saved connections, SQL hover and one-click table previews are currently specific to SelectDB.
+
+## Connect
+
+Open **SQLQuay · Connect** from the command palette or the SQL toolbar. Select SelectDB, enter the FE address, port (default 9030), database and username, then use the separate password field. Choose **Save and remember password**, then **Connect**. A successful connection updates the recent list. Switch profiles from the dropdown. **Forget selected connection** removes that profile and its stored password.
+
+The MySQL text protocol is used for Alibaba Cloud SelectDB FE endpoints. Other MySQL and MariaDB hosts retain the standard driver. Use a read-only account. In URL mode, set `sslmode=verify-full` to require TLS with certificate and hostname verification. The default `prefer` mode does not validate certificates and permits plaintext if the server does not support TLS.
+
+## SQL hover
+
+Enable LSP in Winc and add the following SQL command to the user configuration, preserving any other language entries. Replace the path with the actual executable. On Windows use `sqlquay-winc.exe`.
+
+```json
+{
+  "lsp": {
+    "enabled": true,
+    "commands": {
+      "sql": {
+        "command": "/absolute/path/to/poco1010.sqlquay/.winc-bin/sqlquay-winc",
+        "args": ["--sql-hover"]
+      }
+    }
+  }
+}
+```
+
+Hover over a table name in a local SQL file to see its columns, types and comments. Metadata stays in memory for two minutes. Click **Preview data** at the end of a line to open a sample. Choose a table first if a line contains several. Alternatively, place the cursor on a table and choose **SQLQuay · Structure → Data**.
+
+## Data and permissions
+
+- The local executable processes SQL documents and selections, opens SQLite files and manages result tabs. It does not discover connections from workspace environment files. Command access arranges result panes. Remote SQLite files up to 256 MiB may be copied to this machine by Winc.
+- Connections go directly to the selected database. Running a manual query sends the chosen SQL. Hover sends metadata requests for the identified table, not the document or a data query. Only an explicit preview action requests samples.
+- Both SQL preview actions require a saved connection with a remembered password. They use explicit columns on a single internal OLAP table and check the projection without LIMIT using EXPLAIN. Unknown estimates, multiple scans and estimates over 10 million rows are rejected. Samples use at most eight filtered columns and 100 rows, with a five-second server timeout, a shared lock and no automatic retry.
+- Column-name filtering cannot detect all sensitive information. Ordinary browsing and manual queries are separate from the preview limits. Manual queries accept a single read-only statement; some SQL dialect extensions may be rejected. Stopping client reads does not guarantee server-side cancellation.
+- Non-secret profiles are stored under `poco1010.sqlquay/connections.json` in the Winc user directory. Passwords use a separate OS credential service. Results stay in memory. Temporary `.sqlquay-result` markers are empty. Window bindings and query locks contain no result data.
+
+Independent community plugin based on [Winc Database](https://github.com/DEEIX-AI/winc-plugins/tree/native-v1.0.0/plugins/database). [MIT license](LICENSE).

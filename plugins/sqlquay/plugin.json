@@ -1,0 +1,110 @@
+{
+  "$schema": "https://winc.si/schema/plugin.schema.json",
+  "manifestVersion": 1,
+  "type": "code",
+  "license": "MIT",
+  "id": "poco1010.sqlquay",
+  "name": "%plugin.name%",
+  "version": "0.1.0",
+  "winc": ">=0.4.0",
+  "description": "%plugin.description%",
+  "categories": [
+    "databases",
+    "viewers"
+  ],
+  "permissions": [
+    {
+      "kind": "process",
+      "command": "${plugin:dir}/.winc-bin/sqlquay-winc"
+    },
+    {
+      "kind": "process",
+      "command": "${plugin:dir}/.winc-bin/sqlquay-winc.exe"
+    },
+    {
+      "kind": "file",
+      "scope": "all"
+    },
+    "commands"
+  ],
+  "main": {
+    "documents": [
+      "sql"
+    ],
+    "command": {
+      "macos": "${plugin:dir}/.winc-bin/sqlquay-winc",
+      "linux": "${plugin:dir}/.winc-bin/sqlquay-winc",
+      "windows": "${plugin:dir}/.winc-bin/sqlquay-winc.exe"
+    },
+    "platforms": [
+      "macos",
+      "linux",
+      "windows"
+    ]
+  },
+  "contributes": {
+    "pages": [
+      {
+        "id": "database",
+        "title": "%page.database%",
+        "opens": [
+          "*.db",
+          "*.db3",
+          "*.sqlite",
+          "*.sqlite3",
+          "*.s3db",
+          "*.sl3"
+        ]
+      },
+      {
+        "id": "server",
+        "title": "%page.server%",
+        "icon": "icons/sqlquay.svg"
+      },
+      {
+        "id": "schema",
+        "title": "%page.schema%",
+        "icon": "winc:file-code"
+      },
+      {
+        "id": "result",
+        "title": "%page.result%",
+        "opens": [
+          "*.sqlquay-result"
+        ]
+      }
+    ],
+    "fileIcons": [
+      {
+        "icon": "icons/sqlquay.svg",
+        "extensions": [
+          "sqlquay-result"
+        ]
+      }
+    ],
+    "buttons": [
+      {
+        "command": "page:poco1010.sqlquay.schema",
+        "where": "toolbar",
+        "title": "%page.schema%",
+        "icon": "winc:file-code",
+        "when": {
+          "extensions": [
+            "sql"
+          ]
+        }
+      },
+      {
+        "command": "page:poco1010.sqlquay.server",
+        "where": "toolbar",
+        "title": "%page.server%",
+        "icon": "icons/sqlquay.svg",
+        "when": {
+          "extensions": [
+            "sql"
+          ]
+        }
+      }
+    ]
+  }
+}
