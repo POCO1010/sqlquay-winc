@@ -1,6 +1,6 @@
 {
   "plugin.name": "SQLQuay for Winc",
-  "plugin.description": "只读浏览 SQLite、PostgreSQL、MySQL、MariaDB 和 SelectDB，支持 SQL 表结构与数据预览。",
+  "plugin.description": "悬停 SelectDB 表名查看字段、类型和注释，点击行尾预览数据。也支持只读查询 MySQL、MariaDB、PostgreSQL 和 SQLite。",
   "page.database": "SQLQuay · SQLite",
   "page.server": "SQLQuay · 连接",
   "upgrade": "当前 Winc 版本无法显示数据库页面。请更新 Winc，或通过“打开方式”选择其他查看器。",

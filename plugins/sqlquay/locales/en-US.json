@@ -1,6 +1,6 @@
 {
   "plugin.name": "SQLQuay for Winc",
-  "plugin.description": "Browse SQLite, PostgreSQL, MySQL, MariaDB and SelectDB read-only, with SQL table previews.",
+  "plugin.description": "Hover over SelectDB tables to see columns, types and comments. Click a line-end action to preview rows. Also query MySQL, MariaDB, PostgreSQL and SQLite read-only.",
   "page.database": "SQLQuay · SQLite",
   "page.server": "SQLQuay · Connect",
   "upgrade": "This Winc build cannot show the database page. Update Winc, or use Open With to choose another viewer.",

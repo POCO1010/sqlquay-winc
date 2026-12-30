@@ -2,7 +2,13 @@
 
 English · [简体中文](README.zh-CN.md)
 
-Browse SQLite files, PostgreSQL, MySQL, MariaDB and Alibaba Cloud SelectDB in Winc. Saved connections, SQL hover and one-click table previews are currently specific to SelectDB.
+Checking the type of a join key? Hover over a SelectDB table name in Winc to see columns, types and comments. Click **Preview data** at the end of the line to inspect sample rows without running the whole SQL statement.
+
+- **Inspect a table.** Hover reads metadata only. You can also select a table name and open **SQLQuay · Structure** from the toolbar.
+- **Preview rows.** Choose the table if a line references several. After a scan check, the result pane shows up to 100 rows and eight columns.
+- **Switch connections.** Pick a saved database from the dropdown. Each connection keeps its own SQL draft in the current tab.
+
+These features are for Alibaba Cloud SelectDB. SQLQuay also supports browsing and read-only queries for MySQL, MariaDB, PostgreSQL and SQLite.
 
 ## Connect
 

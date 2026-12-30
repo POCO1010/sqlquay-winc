@@ -2,7 +2,13 @@
 
 [English](README.md) · 简体中文
 
-在 Winc 中查看数据库、检查 SQL 里的表结构并预览数据。支持 SQLite、PostgreSQL、MySQL、MariaDB 和阿里云 SelectDB。连接管理、表名悬停和行尾数据预览目前面向 SelectDB。
+读到一个多表 JOIN，想确认关联字段的类型？在 Winc 里把鼠标停在 SelectDB 表名上，就能看到字段、类型和注释。想看实际数据，点击当前行末的「预览数据」，不用运行整段 SQL。
+
+- **看结构**：悬停只查元数据，不读取数据行。也可以选中表名，从工具栏打开「SQLQuay · 表结构」。
+- **看样本**：同一行有多张表时可选择目标表。通过扫描预检后，最多展示 100 行、8 列。
+- **切换连接**：在下拉框中选择已保存的库，每个连接分别保留当前标签页里的 SQL 草稿。
+
+以上功能面向阿里云 SelectDB。SQLQuay 也支持浏览和只读查询 MySQL、MariaDB、PostgreSQL 和 SQLite。
 
 ## 第一次使用
 
