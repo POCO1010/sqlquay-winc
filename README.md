@@ -2,7 +2,7 @@
 
 # SQLQuay for Winc
 
-在 Winc 里读 SQL 时，把鼠标停在表名上看字段和注释，点行尾的「预览数据」查看样本。无需执行当前 SQL。
+在 Winc 里读 SQL 时，把鼠标停在表名上看字段和注释，当前行才显示「预览数据」，点击查看样本。无需执行当前 SQL。
 
 [中文使用说明](plugins/sqlquay/README.zh-CN.md) · [English guide](plugins/sqlquay/README.md) · [更新记录](plugins/sqlquay/CHANGELOG.md)
 

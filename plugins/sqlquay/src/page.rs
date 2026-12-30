@@ -58,12 +58,13 @@ struct State {
     supported: bool,
     tabs: HashMap<u64, Tab>,
     from_sql: bool,
+    active: Option<u64>,
     documents: HashMap<u64, crate::annotations::Document>,
 }
 
 #[derive(Default)]
 pub struct Plugin {
-    state: Mutex<State>,
+    state: Arc<Mutex<State>>,
 }
 
 fn connect(link: &Link, url: String) -> Screen {
@@ -308,6 +309,20 @@ impl Plugin {
     }
 }
 
+impl State {
+    fn focus(&mut self, host: &Host, next: Option<u64>) {
+        if self.active == next {
+            return;
+        }
+        if let Some(id) = self.active
+            && let Some(doc) = self.documents.get_mut(&id)
+        {
+            doc.hide(host, id);
+        }
+        self.active = next;
+    }
+}
+
 impl Handler for Plugin {
     fn notify(&self, host: &Host, method: &str, p: Value) {
         match method {
@@ -317,6 +332,33 @@ impl Handler for Plugin {
                 let nodes = &init.capabilities()["nodes"];
                 let mut state = lock(&self.state);
                 state.supported = NODES.iter().all(|n| has(nodes, n));
+                host.notify("winc/watchSelection", json!({"enabled":true}));
+                let window = Arc::downgrade(&self.state);
+                let host = host.clone();
+                thread::spawn(move || {
+                    loop {
+                        thread::sleep(std::time::Duration::from_millis(120));
+                        let Some(window) = window.upgrade() else {
+                            break;
+                        };
+                        let mut state = lock(&window);
+                        if let Some(id) = state.active
+                            && let Some(doc) = state.documents.get_mut(&id)
+                        {
+                            doc.tick(&host, id);
+                        }
+                    }
+                });
+            }
+            "winc/selectionChanged" => {
+                let mut state = lock(&self.state);
+                let id = p["document"].as_u64();
+                state.focus(host, id);
+                if let Some(id) = id
+                    && let Some(doc) = state.documents.get_mut(&id)
+                {
+                    doc.selection(host, id, &p);
+                }
             }
             "winc/documentOpened" | "winc/documentChanged" => {
                 let Some(id) = p["document"].as_u64() else {
@@ -387,6 +429,7 @@ impl Handler for Plugin {
             // Winc reuses a page tab; a second click only activates it.
             "winc/activeEditorChanged" => {
                 let mut state = lock(&self.state);
+                state.focus(host, p["document"].as_u64());
                 if p["page"] == SERVER
                     && let Some(tab) = p["tab"].as_u64()
                     && state.tabs.contains_key(&tab)

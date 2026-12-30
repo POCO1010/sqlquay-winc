@@ -28,7 +28,7 @@ Enable LSP in Winc and add the following SQL command to the user configuration, 
 }
 ```
 
-Hover over a table name in a local SQL file to see its columns, types and comments. Metadata stays in memory for two minutes. Click **Preview data** at the end of a line to open a sample. Choose a table first if a line contains several. Alternatively, place the cursor on a table and choose **SQLQuay · Structure → Data**.
+Hover over a table name in a local SQL file to see its columns, types and comments. Metadata stays in memory for two minutes. Only the caret line shows **Preview data**. Hovering over a table moves the action to that line for about three seconds. It disappears when neither line references a table. Click the action to load a sample. Choose a table first if a line contains several. Alternatively, place the cursor on a table and choose **SQLQuay · Structure → Data**.
 
 ## Data and permissions
 
