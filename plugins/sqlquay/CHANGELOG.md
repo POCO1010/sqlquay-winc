@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reuse authorized credentials in memory per connection and process. Do not prompt again on automatic previews after a refusal.
+
 - Show one inline preview action on the hovered table or caret line rather than labeling every table in a file.
 
 ## 0.1.0

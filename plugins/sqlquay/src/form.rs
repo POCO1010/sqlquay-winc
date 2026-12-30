@@ -459,7 +459,7 @@ impl Form {
             ("winc/submit", _) | ("winc/click", "connect") => {
                 self.error = None;
                 let server = self.build_server(link)?;
-                match profile::connect(server) {
+                match profile::explicit_connect(server) {
                     Ok(s) => Some(s),
                     Err(msg) => {
                         self.error = Some(msg.into());

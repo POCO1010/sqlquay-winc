@@ -164,5 +164,6 @@
   "schema.missing": "当前库未找到物理表 {table}。请确认连接和表名。",
   "schema.title": "表结构 · {table}",
   "profile.switchFailed": "切换失败，仍使用原连接：{msg}",
-  "preview.tip": "{table} · 最多 100 行"
+  "preview.tip": "{table} · 最多 100 行",
+  "secret.restart": "密码已更新，但连接配置未能写入。请重启 Winc 后再使用。"
 }

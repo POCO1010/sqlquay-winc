@@ -46,7 +46,9 @@ fn locale(tag: &str) {
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("--sql-hover") {
-        return hover::serve();
+        hover::serve();
+    } else {
+        winc_plugin::serve(catalog(), page::Plugin::default());
     }
-    winc_plugin::serve(catalog(), page::Plugin::default());
+    secret_storage::clear();
 }

@@ -164,5 +164,6 @@
   "schema.missing": "Physical table {table} not found in the current database.",
   "schema.title": "Structure · {table}",
   "profile.switchFailed": "Could not switch. Still using the previous connection: {msg}",
-  "preview.tip": "{table} · up to 100 rows"
+  "preview.tip": "{table} · up to 100 rows",
+  "secret.restart": "Password updated, but the profile could not be saved. Restart Winc before continuing."
 }
