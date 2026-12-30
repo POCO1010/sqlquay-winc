@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 - Reuse authorized credentials in memory per connection and process. Do not prompt again on automatic previews after a refusal.
 
