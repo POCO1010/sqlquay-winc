@@ -163,7 +163,7 @@ impl Service {
                 return Ok(msg.clone());
             }
             let result = direct_preview::fetch(&req, false, None)?;
-            let tip = describe(&json!({"db":req.schema,"table":req.name}), &result)?;
+            let tip = describe(&json!({"db":result["schema"],"table":req.name}), &result)?;
             if self.cache.len() >= 128 {
                 self.cache.clear();
             }

@@ -2,7 +2,7 @@
 
 use crate::db::{Cell, Column, Database, MAX_CELL, MAX_COUNT, Object, Output, Query, Result, clip};
 use crate::link::{DATA, Data, Link, QUERY, alarm, beside, error, icon, lock, muted};
-use crate::server::Server;
+use crate::server::{Kind, Server};
 use crate::sqlite::{self, Db, OpenError};
 use crate::{link::STRUCTURE, page::SCHEMA};
 use serde_json::{Value, json};
@@ -280,6 +280,35 @@ fn more(host: &Host, key: &str, shown: usize, total: usize) -> String {
         .format(key, &[("shown", &shown), ("total", &total)])
 }
 
+fn switch_draft(link: &Link, server: &Server) {
+    let (prior, mut drafts, sql) = {
+        let mut shown = link.shown();
+        (
+            shown.connection.take(),
+            std::mem::take(&mut shown.drafts),
+            std::mem::take(&mut shown.sql),
+        )
+    };
+    if let Some(key) = prior {
+        drafts.insert(key, sql);
+    }
+    link.reset();
+    let mut shown = link.shown();
+    shown.selectdb = server.selectdb();
+    if let Some(account) = crate::secret_storage::account(server) {
+        shown.sql = drafts.remove(&account).unwrap_or_default();
+        shown.connection = Some(account);
+        shown.view = QUERY;
+    }
+    shown.drafts = drafts;
+}
+
+fn find_object(objects: &[Object], schema: Option<&str>, table: &str) -> Option<usize> {
+    objects
+        .iter()
+        .position(|o| o.name == table && !o.view && schema.map_or(o.visible, |db| db == o.schema))
+}
+
 impl Session {
     /// Opens `source` and reads its list of tables.
     pub fn open(link: &Link, source: Source) -> Result<Self> {
@@ -306,29 +335,7 @@ impl Session {
         };
         session.list(link)?;
         if let Source::Server { server, .. } = &session.source {
-            let (prior, mut drafts, sql) = {
-                let mut shown = link.shown();
-                (
-                    shown.connection.take(),
-                    std::mem::take(&mut shown.drafts),
-                    std::mem::take(&mut shown.sql),
-                )
-            };
-            if let Some(key) = prior {
-                drafts.insert(key, sql);
-            }
-            link.reset();
-            if server.selectdb() {
-                let mut shown = link.shown();
-                shown.connection = crate::secret_storage::account(server);
-                if let Some(key) = &shown.connection
-                    && let Some(saved) = drafts.remove(key)
-                {
-                    shown.sql = saved;
-                }
-                shown.drafts = drafts;
-                shown.view = QUERY;
-            }
+            switch_draft(link, server);
         }
         Ok(session)
     }
@@ -431,19 +438,16 @@ impl Session {
         let found = editor_snapshot(&link.host)
             .and_then(|doc| crate::sql_table::target(&doc))
             .and_then(|(schema, table)| {
+                let pg = matches!(&self.source, Source::Server { server, .. } if server.parts().0 == Kind::Postgres);
+                let crate::sql_table::Table { schema, table } = crate::sql_table::Table { schema, table }.normalized(pg);
                 if let Source::Server { server, .. } = &self.source
+                    && !pg
                     && let Some(db) = &schema
                     && *db != server.parts().4
                 {
                     return Err(crate::TEXT.format("schema.wrongDb", &[("db", &db.to_string())]));
                 }
-                self.objects
-                    .iter()
-                    .position(|o| {
-                        o.name == table
-                            && !o.view
-                            && schema.as_ref().is_none_or(|db| db == &o.schema)
-                    })
+                find_object(&self.objects, schema.as_deref(), &table)
                     .ok_or_else(|| {
                         crate::TEXT.format("schema.missing", &[("table", &table.to_string())])
                     })
@@ -632,9 +636,7 @@ impl Session {
     fn head(&mut self, link: &Link) -> Vec<Value> {
         let host = &link.host;
         let mut head = Vec::new();
-        if let Source::Server { server, .. } = &self.source
-            && server.selectdb()
-        {
+        if let Source::Server { server, .. } = &self.source {
             use crate::profile;
             self.alternatives = profile::load().unwrap_or_default().entries;
             self.alternatives.retain(|(s, _)| !profile::same(server, s));
@@ -700,7 +702,7 @@ impl Session {
     /// The node for a statement that failed or was cancelled.
     fn failure(link: &Link, number: u64, e: &str) -> Value {
         if link.cancelled(number) {
-            muted(link.host.tr(if link.shown().connection.is_some() {
+            muted(link.host.tr(if link.shown().selectdb {
                 "selectdb.interrupted"
             } else {
                 "cancelled"
@@ -737,7 +739,7 @@ impl Session {
             schema: Some(object.schema.clone()),
             table: object.name.clone(),
         };
-        let target = crate::direct_preview::Target::new(&table, None)?;
+        let target = crate::direct_preview::Target::from_catalog(&table)?;
         if !matches!(&self.source, Source::Server {server,..} if crate::profile::same(server,&target.server))
         {
             return Err(crate::tr("schema.changed").into());
@@ -1047,5 +1049,32 @@ fn statement(text: &str, cursor: usize) -> &str {
     match text[start..].trim() {
         "" => last,
         rest => rest,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn temporary_connection_preserves_saved_draft() {
+        let link = Link::new(Host::new(std::io::sink(), crate::catalog()), "server", 1);
+        let saved = Server::parse("postgres://demo@localhost/demo").unwrap();
+        switch_draft(&link, &saved);
+        link.shown().sql = "SELECT 42".into();
+        switch_draft(&link, &Server::parse("mysql://demo@localhost").unwrap());
+        assert!(link.shown().sql.is_empty());
+        switch_draft(&link, &saved);
+        assert_eq!(link.shown().sql, "SELECT 42");
+    }
+    #[test]
+    fn unrelated_schema_is_not_a_fallback() {
+        let objects = [Object {
+            schema: "unrelated".into(),
+            visible: false,
+            name: "orders".into(),
+            view: false,
+        }];
+        assert_eq!(find_object(&objects, None, "orders"), None);
+        assert_eq!(find_object(&objects, Some("unrelated"), "orders"), Some(0));
     }
 }

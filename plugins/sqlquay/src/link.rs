@@ -91,6 +91,7 @@ pub struct Shown {
     pub sql: String,
     // In memory only, scoped to this tab and the exact connection.
     pub connection: Option<String>,
+    pub selectdb: bool,
     pub drafts: std::collections::HashMap<String, String>,
     /// Counts the texts put into the query field.
     pub sql_id: u64,
@@ -286,7 +287,7 @@ impl Shown {
     /// The box that shows Cancel while a cancellable job runs, or else shows `note`.
     pub fn status(&self, link: &Link, note: &str) -> Value {
         let children = if self.working && lock(&link.stop).is_some() {
-            let text = link.host.tr(if self.connection.is_some() {
+            let text = link.host.tr(if self.selectdb {
                 "selectdb.stop"
             } else {
                 "cancel"
@@ -558,7 +559,7 @@ impl Link {
         let stop = lock(&self.stop).clone();
         if let Some(stop) = stop {
             // SelectDB shuts down only a duplicate of the active socket.
-            if self.shown().connection.is_some() {
+            if self.shown().selectdb {
                 stop();
             } else {
                 thread::spawn(move || stop());

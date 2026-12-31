@@ -126,7 +126,12 @@ impl Database for Db {
         let mut rows: Vec<(String, String, bool)> = self.query(sql, ())?;
         let total = rows.len();
         rows.truncate(max);
-        let object = |(schema, name, view)| Object { schema, name, view };
+        let object = |(schema, name, view)| Object {
+            schema,
+            name,
+            view,
+            visible: true,
+        };
         Ok((rows.into_iter().map(object).collect(), total))
     }
 

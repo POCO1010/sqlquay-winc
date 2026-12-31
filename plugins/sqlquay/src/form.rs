@@ -63,10 +63,9 @@ impl Form {
         if let Some(server) = Server::parse(&url) {
             form.selected = form.book.index(&server);
             form.apply_server(&server);
-            if server.selectdb() && url.contains('?') {
+            if url.contains('?') {
                 form.mode = MODE_URL;
             }
-            form.url = url;
         } else if !url.is_empty() {
             form.mode = MODE_URL;
             form.url = url;
@@ -178,6 +177,7 @@ impl Form {
             self.database = target.default_db.to_owned();
         }
         self.password.clear();
+        self.selected = None;
         self.engine = next;
         self.error = None;
         self.revision += 1;
@@ -300,11 +300,9 @@ impl Form {
             ]
         };
 
-        if self.mode == MODE_URL || self.engine == SELECTDB {
-            head.push(json!({"type":"button","id":"save-profile",
-                "text":crate::tr("profile.save"),
-                "tooltip":crate::tr("profile.save.tip")}));
-        }
+        head.push(json!({"type":"button","id":"save-profile",
+            "text":crate::tr("profile.save"),
+            "tooltip":crate::tr("profile.save.tip")}));
         link.render(false, |shown| {
             let mut nodes = Vec::new();
             if !self.book.entries.is_empty() || self.back {
@@ -324,10 +322,8 @@ impl Form {
             nodes.push(column(8, json!([row(8, json!(head)), shown.divider()])));
             nodes.extend(form_body.iter().cloned());
             let mut actions = vec![shown.status(link, "")];
-            if self.mode == MODE_URL || self.engine == SELECTDB {
-                actions.push(json!({"type":"button","id":"save-keychain",
-                    "text":crate::tr("profile.remember"),"tooltip":crate::tr("profile.remember.tip")}));
-            }
+            actions.push(json!({"type":"button","id":"save-keychain",
+                "text":crate::tr("profile.remember"),"tooltip":crate::tr("profile.remember.tip")}));
             actions.push(json!({"type":"button","id":"connect","text":tr("connect"),"primary":true}));
             nodes.push(row(8, json!(actions)));
             if let Some(msg) = &self.notice { nodes.push(muted(msg)); }
@@ -404,8 +400,12 @@ impl Form {
             ("winc/click", "save-profile" | "save-keychain") => {
                 self.error = None;
                 let server = self.build_server(link)?;
-                if !server.selectdb() || server.parts().4.is_empty() {
-                    self.error = Some(crate::tr("profile.endpoint").into());
+                if server.session_options() {
+                    self.error = Some(crate::tr("profile.options").into());
+                    return None;
+                }
+                if crate::secret_storage::account(&server).is_none() {
+                    self.error = Some(crate::tr("profile.required").into());
                     return None;
                 }
                 let secret = (id == "save-keychain").then_some(self.password.as_str());
@@ -468,6 +468,34 @@ impl Form {
                 }
             }
             _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn choose_saved_profile_resets_engine_and_password() {
+        let mut form = Form::default();
+        for (url, label, port) in [
+            ("postgres://demo@localhost/db", "PostgreSQL", "5432"),
+            ("mariadb://demo@localhost/db", "MySQL · MariaDB", "3306"),
+            (
+                "mysql://demo@x.selectdbfe.rds.aliyuncs.com:9030/db",
+                "SelectDB",
+                "9030",
+            ),
+        ] {
+            let server = Server::parse(url).unwrap();
+            form.book.entries.push((server, true));
+            form.password = "fixture".into();
+            form.choose(Some(form.book.entries.len() - 1));
+            assert_eq!(form.spec().label, label);
+            assert_eq!(form.port, port);
+            assert!(form.password.is_empty());
+            assert!(!form.url.contains("fixture"));
         }
     }
 }

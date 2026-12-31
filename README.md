@@ -11,8 +11,8 @@
 | 能力 | 适用对象 |
 | --- | --- |
 | 浏览、查看结构、运行单条只读查询 | SQLite、PostgreSQL、MySQL、MariaDB、SelectDB |
-| 多连接保存、系统凭据存储、窗口内切换 | 阿里云 SelectDB FE |
-| 表名悬停、行尾与工具栏预览 | 本地 SQL 文件中的 SelectDB 内部 OLAP 表 |
+| 多连接保存、系统凭据存储、窗口内切换 | 阿里云 SelectDB FE、MySQL、MariaDB、PostgreSQL |
+| 表名悬停、行尾与工具栏预览 | SelectDB 内部 OLAP 表、MySQL / MariaDB InnoDB 表、PostgreSQL 普通表 |
 
 插件 ID 是 `poco1010.sqlquay`，与 Winc 官方 Database 分开安装、分开存储。不会导入其他插件的密码或连接。首次使用请单独配置。
 

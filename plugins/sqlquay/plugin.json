@@ -5,7 +5,7 @@
   "license": "MIT",
   "id": "poco1010.sqlquay",
   "name": "%plugin.name%",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "winc": ">=0.4.0",
   "description": "%plugin.description%",
   "categories": [
@@ -43,34 +43,34 @@
     ],
     "binaries": {
       "linux-arm64": {
-        "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.1.2/sqlquay-linux-arm64.zip",
-        "sha256": "3103f856be8c8de6c5ff98ce2be839c4aa6cdc310c38b3955b97a77e8e516411",
-        "size": 4759249
+        "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.2.0/sqlquay-linux-arm64.zip",
+        "sha256": "9002bd65584583b7f438c9c9b7bd6bcc5de1cce4055d0d6f46fd9ce0f5b6a7f4",
+        "size": 4777179
       },
       "linux-x64": {
-        "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.1.2/sqlquay-linux-x64.zip",
-        "sha256": "94ec411db89978f86e9b00fe3980b95e022e465beb280e31b49bbf7a9a4ded73",
-        "size": 5083527
+        "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.2.0/sqlquay-linux-x64.zip",
+        "sha256": "9091cc1530aa4d4be7c53aa7b40c2094afb41cce80b0f4078f25f7f929b0c750",
+        "size": 5105367
       },
       "macos-arm64": {
-        "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.1.2/sqlquay-macos-arm64.zip",
-        "sha256": "b537c435f6d05032f30f55ec85ec62f862326e09e0a29ce1512a15e7cd01ee09",
-        "size": 4359295
+        "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.2.0/sqlquay-macos-arm64.zip",
+        "sha256": "bb115ae12e9016a9d876e10bb3d2ee1294e6ccb352114b63f0b7487fe5708ffe",
+        "size": 4377603
       },
       "macos-x64": {
-        "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.1.2/sqlquay-macos-x64.zip",
-        "sha256": "b8cb553e32ff4b2de762713ca5f1053b7a4e5bd37908d4f547983bee7b91d3a2",
-        "size": 4755296
+        "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.2.0/sqlquay-macos-x64.zip",
+        "sha256": "66a915544eba99881c265e8d45e73d972d9259482fb7051638c2f0eb0a65cabc",
+        "size": 4776713
       },
       "windows-arm64": {
-        "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.1.2/sqlquay-windows-arm64.zip",
-        "sha256": "775e907bcc4963efea29c01dd6aa9c2b494588ce01a53a6d9fff20025b6138df",
-        "size": 4475443
+        "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.2.0/sqlquay-windows-arm64.zip",
+        "sha256": "f2267c9d1ec0f4b9e3b91e0d3c6d25cf0b129b65cb54149bf11e5ad743b1f33a",
+        "size": 4496565
       },
       "windows-x64": {
-        "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.1.2/sqlquay-windows-x64.zip",
-        "sha256": "619cb6aaa8d084313bf91a1e1d331d48c96e7169a9436bae63639ec49b9fbfa0",
-        "size": 4904234
+        "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.2.0/sqlquay-windows-x64.zip",
+        "sha256": "fa0aa6c36685a9de37db42c4ad7edcf6606f4d710f538709c0061d525cd09c3e",
+        "size": 4928926
       }
     }
   },

@@ -1,4 +1,4 @@
-//! Local generic password item, scoped to one exact SelectDB identity.
+//! Local generic password item, scoped to one exact connection identity.
 use crate::server::Server;
 use keyring::{Entry, Error};
 use serde_json::json;
@@ -41,11 +41,8 @@ fn entry(id: &str) -> Result<Entry, &'static str> {
 }
 
 pub fn account(server: &Server) -> Option<String> {
-    if !server.selectdb() {
-        return None;
-    }
     let (_, host, port, user, db) = server.parts();
-    if db.is_empty() || user.is_empty() {
+    if db.is_empty() || user.is_empty() || server.session_options() {
         return None;
     }
     let tls = match server.tls().ok()? {
@@ -54,7 +51,13 @@ pub fn account(server: &Server) -> Option<String> {
         crate::server::Tls::Require => "require",
         crate::server::Tls::Verify => "verify-full",
     };
-    Some(json!([host, port, user, db, tls]).to_string())
+    // Keep the original SelectDB account string so no password migration is needed.
+    let id = if server.selectdb() {
+        json!([host, port, user, db, tls])
+    } else {
+        json!([server.engine(), host, port, user, db, tls])
+    };
+    Some(id.to_string())
 }
 
 pub fn store(id: &str, password: &str, revision: u64) -> Result<(), &'static str> {

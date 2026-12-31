@@ -207,7 +207,11 @@ impl Document {
                 return None;
             }
             shown.running = true;
-            shown.title = format!("{}.{}", req.schema, table.table);
+            shown.title = if req.schema.is_empty() {
+                req.name.clone()
+            } else {
+                format!("{}.{}", req.schema, req.name)
+            };
             shown.result = vec![muted(crate::tr("preview.checking"))];
             shown.note.clear();
             link.show_result(&shown);

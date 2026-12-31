@@ -208,6 +208,19 @@ impl Server {
     pub fn without_password(&self) -> String {
         let mut url = self.url.clone();
         let _ = url.set_password(None);
+        if url
+            .query_pairs()
+            .any(|(k, _)| k.eq_ignore_ascii_case("password"))
+        {
+            let old = url.clone();
+            url.set_query(None);
+            for (key, value) in old
+                .query_pairs()
+                .filter(|(k, _)| !k.eq_ignore_ascii_case("password"))
+            {
+                url.query_pairs_mut().append_pair(&key, &value);
+            }
+        }
         url.into()
     }
 
@@ -278,6 +291,24 @@ impl Server {
         (receive.recv_timeout(TIMEOUT)).unwrap_or_else(|_| Err(SILENT.into()))
     }
 
+    // Session-only PostgreSQL parameters can change the search path or host
+    // selection. A stored profile must not silently reconnect without them.
+    pub fn session_options(&self) -> bool {
+        self.kind == Kind::Postgres
+            && self
+                .url
+                .query_pairs()
+                .any(|(key, _)| crate::postgres::PARAMS.contains(&key.as_ref()))
+    }
+
+    pub fn engine(&self) -> &'static str {
+        match self.kind {
+            Kind::Postgres => "postgres",
+            Kind::Mysql if self.selectdb() => "selectdb",
+            Kind::Mysql => "mysql",
+        }
+    }
+
     pub fn selectdb(&self) -> bool {
         self.kind == Kind::Mysql
             && self.url.host_str().is_some_and(|host| {
@@ -299,6 +330,16 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pg_query_secret_is_not_part_of_a_reconnect_url() {
+        let server =
+            Server::parse("postgres://demo@localhost/db?password=fixture&sslmode=require").unwrap();
+        assert_eq!(server.password().as_deref(), Some("fixture"));
+        let safe = server.without_password();
+        assert!(!safe.contains("fixture"));
+        assert!(safe.contains("sslmode=require"));
+    }
 
     #[test]
     fn from_parts_round_trips_and_strips_password_safely() {
