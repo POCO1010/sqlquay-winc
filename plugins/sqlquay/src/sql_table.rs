@@ -51,6 +51,14 @@ pub struct Table {
     pub table: String,
 }
 
+// SQL text keeps double quotes until the active PostgreSQL connection is known.
+pub fn pg_name(name: &str) -> String {
+    name.strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .map(str::to_owned)
+        .unwrap_or_else(|| name.to_ascii_lowercase())
+}
+
 pub fn tables(text: &str) -> Vec<(usize, usize, Table)> {
     let mut items = Vec::new();
     scan(text, None, |start, end, schema, table| {
@@ -90,7 +98,7 @@ fn scan(
             i += rest.find("*/")? + 2;
             continue;
         }
-        if matches!(bytes[i], b'\'' | b'"') {
+        if bytes[i] == b'\'' {
             let q = bytes[i];
             i += 1;
             while i < bytes.len() {
@@ -202,6 +210,14 @@ fn scan(
 
 fn identifier(text: &str, i: &mut usize) -> Option<String> {
     let s = &text[*i..];
+    if let Some(rest) = s.strip_prefix('"') {
+        let n = rest.find('"')?;
+        if n == 0 || rest[..n].contains(['\r', '\n']) {
+            return None;
+        }
+        *i += n + 2;
+        return Some(s[..n + 2].to_owned());
+    }
     if let Some(rest) = s.strip_prefix('\x60') {
         let n = rest.find('\x60')?;
         if n == 0 || rest[..n].contains(['\r', '\n']) {

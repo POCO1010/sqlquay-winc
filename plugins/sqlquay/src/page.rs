@@ -74,7 +74,9 @@ fn connect(link: &Link, url: String) -> Screen {
 }
 
 fn browse(link: &Link, server: Server, typed: String, number: u64) -> Result<Screen, String> {
-    if link.page == SCHEMA && !server.selectdb() {
+    if link.page == SCHEMA
+        && !profile::load().is_ok_and(|b| b.index(&server).is_some_and(|i| b.entries[i].1))
+    {
         return Err(crate::tr("profile.choose").into());
     }
     let title = server.title();
@@ -84,10 +86,7 @@ fn browse(link: &Link, server: Server, typed: String, number: u64) -> Result<Scr
         if link.cancelled(number) {
             return Err(link.host.tr("cancelled").to_owned());
         }
-        if number == 0
-            && server.selectdb()
-            && !crate::binding::selected(None).is_ok_and(|s| profile::same(&s, server))
-        {
+        if number == 0 && !crate::binding::selected(None).is_ok_and(|s| profile::same(&s, server)) {
             *lock(&link.stop) = None;
             return Err(crate::tr("schema.changed").into());
         }
@@ -229,8 +228,7 @@ fn run(link: &Arc<Link>, params: Value, events: &Receiver<Event>) {
                 } else if method == "winc/change"
                     && p["id"] == "switch-profile"
                     && let Some(n) = p["value"].as_u64().and_then(|v| v.checked_sub(1))
-                    && let Source::Server { server, .. } = &session.source
-                    && server.selectdb()
+                    && matches!(&session.source, Source::Server { .. })
                 {
                     let target = session.alternatives.get(n as usize).cloned();
                     if let Some((target, true)) = target {

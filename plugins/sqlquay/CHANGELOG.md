@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Save, remember, restore and switch MySQL, MariaDB and PostgreSQL connections alongside existing SelectDB profiles.
+- Inspect schemas on hover and request bounded samples from the editor or Structure page. Source database samples require a single scan of at most 100,000 estimated rows.
+- Keep PostgreSQL URL password parameters out of reconnect text.
+
 ## 0.1.2
 
 - Resume previews after a successful manual connection to a saved SelectDB profile. Explain recovery in timeout and pause messages. Never retry the failed request.

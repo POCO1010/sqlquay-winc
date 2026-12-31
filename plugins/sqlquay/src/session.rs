@@ -2,7 +2,7 @@
 
 use crate::db::{Cell, Column, Database, MAX_CELL, MAX_COUNT, Object, Output, Query, Result, clip};
 use crate::link::{DATA, Data, Link, QUERY, alarm, beside, error, icon, lock, muted};
-use crate::server::Server;
+use crate::server::{Kind, Server};
 use crate::sqlite::{self, Db, OpenError};
 use crate::{link::STRUCTURE, page::SCHEMA};
 use serde_json::{Value, json};
@@ -318,9 +318,10 @@ impl Session {
                 drafts.insert(key, sql);
             }
             link.reset();
-            if server.selectdb() {
+            if let Some(account) = crate::secret_storage::account(server) {
                 let mut shown = link.shown();
-                shown.connection = crate::secret_storage::account(server);
+                shown.connection = Some(account);
+                shown.selectdb = server.selectdb();
                 if let Some(key) = &shown.connection
                     && let Some(saved) = drafts.remove(key)
                 {
@@ -431,11 +432,19 @@ impl Session {
         let found = editor_snapshot(&link.host)
             .and_then(|doc| crate::sql_table::target(&doc))
             .and_then(|(schema, table)| {
+                let pg = matches!(&self.source, Source::Server { server, .. } if server.parts().0 == Kind::Postgres);
+                let (schema, table) = if pg {
+                    (schema.as_deref().map(crate::sql_table::pg_name), crate::sql_table::pg_name(&table))
+                } else { (schema, table) };
                 if let Source::Server { server, .. } = &self.source
+                    && !pg
                     && let Some(db) = &schema
                     && *db != server.parts().4
                 {
                     return Err(crate::TEXT.format("schema.wrongDb", &[("db", &db.to_string())]));
+                }
+                if pg && schema.is_none() && self.objects.iter().filter(|o| o.name == table).count() > 1 {
+                    return Err(crate::tr("preview.qualify").to_owned());
                 }
                 self.objects
                     .iter()
@@ -632,9 +641,7 @@ impl Session {
     fn head(&mut self, link: &Link) -> Vec<Value> {
         let host = &link.host;
         let mut head = Vec::new();
-        if let Source::Server { server, .. } = &self.source
-            && server.selectdb()
-        {
+        if let Source::Server { server, .. } = &self.source {
             use crate::profile;
             self.alternatives = profile::load().unwrap_or_default().entries;
             self.alternatives.retain(|(s, _)| !profile::same(server, s));
@@ -700,7 +707,7 @@ impl Session {
     /// The node for a statement that failed or was cancelled.
     fn failure(link: &Link, number: u64, e: &str) -> Value {
         if link.cancelled(number) {
-            muted(link.host.tr(if link.shown().connection.is_some() {
+            muted(link.host.tr(if link.shown().selectdb {
                 "selectdb.interrupted"
             } else {
                 "cancelled"
@@ -737,7 +744,7 @@ impl Session {
             schema: Some(object.schema.clone()),
             table: object.name.clone(),
         };
-        let target = crate::direct_preview::Target::new(&table, None)?;
+        let target = crate::direct_preview::Target::from_catalog(&table)?;
         if !matches!(&self.source, Source::Server {server,..} if crate::profile::same(server,&target.server))
         {
             return Err(crate::tr("schema.changed").into());

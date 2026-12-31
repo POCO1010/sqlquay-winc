@@ -11,7 +11,7 @@ use postgres::{Client, Config, Row, SimpleQueryMessage};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 /// The parameters of a URL passed on to the driver.
-const PARAMS: [&str; 4] = [
+pub(super) const PARAMS: [&str; 4] = [
     "application_name",
     "channel_binding",
     "options",
@@ -47,6 +47,34 @@ impl Db {
         let tls = MakeRustlsConnect::new(tls::config(server.tls()? == Tls::Verify));
         let client = config.connect(tls.clone()).map_err(failure)?;
         Ok(Self { client, tls })
+    }
+
+    /// Dedicated preview connection. Dropping it also ends the read-only transaction.
+    pub(super) fn preview_connect(server: &Server) -> Result<Self> {
+        let mut db = Self::connect(server)?;
+        db.client.batch_execute("BEGIN READ ONLY; SET LOCAL statement_timeout = '5s'; SET LOCAL max_parallel_workers_per_gather = 0").map_err(failure)?;
+        Ok(db)
+    }
+
+    pub(super) fn preview_read(&mut self, sql: &str) -> Result<Vec<Vec<Option<String>>>> {
+        let messages = self.client.simple_query(sql).map_err(|e| {
+            if e.code() == Some(&postgres::error::SqlState::QUERY_CANCELED) || e.is_closed() {
+                "timeout".to_owned()
+            } else {
+                failure(e)
+            }
+        })?;
+        Ok(messages
+            .into_iter()
+            .filter_map(|m| match m {
+                SimpleQueryMessage::Row(row) => Some(
+                    (0..row.len())
+                        .map(|i| row.get(i).map(str::to_owned))
+                        .collect(),
+                ),
+                _ => None,
+            })
+            .collect())
     }
 
     /// Runs `sql` in a read-only transaction. A setting of the session would reach other

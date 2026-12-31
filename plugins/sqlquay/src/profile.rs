@@ -1,4 +1,4 @@
-//! Local SelectDB bookmarks. Never persist a URL, password or arbitrary parameters.
+//! Local database bookmarks. Never persist a URL, password or arbitrary parameters.
 use crate::secret_storage;
 use crate::server::{Kind, Server, Tls};
 use serde_json::{Value, json};
@@ -67,7 +67,7 @@ pub fn same(a: &Server, b: &Server) -> bool {
 }
 
 pub fn label(server: &Server) -> String {
-    let (_, host, port, user, db) = server.parts();
+    let (kind, host, port, user, db) = server.parts();
     let tls = match server.tls() {
         Ok(Tls::Prefer) => "",
         Ok(Tls::Require) => " · TLS",
@@ -75,7 +75,12 @@ pub fn label(server: &Server) -> String {
         _ => crate::tr("tls.off"),
     };
     let host = host.trim_end_matches(".selectdbfe.rds.aliyuncs.com");
-    format!("{db} · {user} · {host}:{port}{tls}")
+    let engine = if server.selectdb() {
+        "SelectDB"
+    } else {
+        kind.spec().label
+    };
+    format!("{engine} · {db} · {user} · {host}:{port}{tls}")
 }
 
 fn invalid() -> &'static str {
@@ -147,15 +152,25 @@ fn decode(v: &Value) -> Option<Server> {
     if db.is_empty() || db.contains(['/', '?', '#', '@']) {
         return None;
     }
+    // Older releases only wrote SelectDB profiles. Never reinterpret an untagged host.
+    let engine = match v.get("engine") {
+        None => "selectdb",
+        Some(e) => e.as_str()?,
+    };
+    let kind = match engine {
+        "mysql" | "selectdb" => Kind::Mysql,
+        "postgres" => Kind::Postgres,
+        _ => return None,
+    };
     let s = Server::from_parts(
-        Kind::Mysql,
+        kind,
         v["host"].as_str()?,
         Some(port),
         v["user"].as_str()?,
         "",
         db,
     )?;
-    if !s.selectdb() {
+    if s.engine() != engine {
         return None;
     }
     match v["tls"].as_str()? {
@@ -176,7 +191,7 @@ pub fn explicit_connect(server: Server) -> Result<Server, &'static str> {
 }
 
 fn resolve(server: Server, retry: bool) -> Result<Server, &'static str> {
-    if !server.selectdb() || server.has_password() {
+    if server.has_password() || server.session_options() {
         return Ok(server);
     }
     let book = load()?;
@@ -202,9 +217,9 @@ fn writer() -> Result<fs::File, &'static str> {
     Ok(file)
 }
 
-/// True only for a successfully connected saved SelectDB profile.
+/// True only for a successfully connected saved database profile.
 pub fn success(server: &Server) -> Result<bool, &'static str> {
-    if !server.selectdb() {
+    if secret_storage::account(server).is_none() {
         return Ok(false);
     }
     let _lock = writer()?;
@@ -280,7 +295,7 @@ fn encode(server: &Server, remembered: bool) -> Result<Value, &'static str> {
         Tls::Verify => "verify-full",
     };
     Ok(
-        json!({"host":host,"port":port,"user":user,"database":database,"tls":tls,"keychain":remembered}),
+        json!({"engine":server.engine(),"host":host,"port":port,"user":user,"database":database,"tls":tls,"keychain":remembered}),
     )
 }
 
@@ -328,6 +343,66 @@ mod tests {
     fn sample(db: &str) -> Value {
         json!({"host":"sample.selectdbfe.rds.aliyuncs.com","port":"9030",
                "user":"demo","database":db,"tls":"prefer","keychain":true})
+    }
+
+    #[test]
+    fn mixed_profile_history_and_session_only_parameters() {
+        let pg = Server::parse("postgres://demo@localhost/demo").unwrap();
+        let maria = Server::parse("mariadb://demo@localhost/demo").unwrap();
+        let rows = vec![
+            sample("legacy"),
+            encode(&pg, true).unwrap(),
+            encode(&maria, true).unwrap(),
+        ];
+        let mut book = parse(json!({"connections":rows,"last":1,"recent":[1,0]})).unwrap();
+        assert_eq!(book.index(&pg), Some(1));
+        book.connected(2);
+        assert!(same(&book.selected().unwrap().0, &maria));
+        book.remove(2);
+        assert!(same(&book.selected().unwrap().0, &pg));
+        book.remove(1);
+        assert!(book.selected().unwrap().0.selectdb());
+        let session =
+            Server::parse("postgres://demo@localhost/demo?options=-csearch_path%3Dother").unwrap();
+        assert!(secret_storage::account(&session).is_none());
+    }
+
+    #[test]
+    fn saved_engines_are_distinct_and_legacy_key_is_unchanged() {
+        let old = decode(&sample("demo")).unwrap();
+        assert_eq!(
+            secret_storage::account(&old).unwrap(),
+            json!([
+                "sample.selectdbfe.rds.aliyuncs.com",
+                "9030",
+                "demo",
+                "demo",
+                "prefer"
+            ])
+            .to_string()
+        );
+        let mut rows = vec![sample("demo")];
+        for url in [
+            "mysql://demo@localhost:5555/demo?sslmode=require",
+            "postgres://demo@localhost:5555/demo?sslmode=require",
+        ] {
+            let server = Server::parse(url).unwrap();
+            let row = encode(&server.clone().with_password("fixture"), true).unwrap();
+            assert!(!row.to_string().contains("fixture"));
+            assert!(same(&server, &decode(&row).unwrap()));
+            rows.push(row);
+        }
+        let book = parse(json!({"connections":rows,"last":2})).unwrap();
+        assert_eq!(book.selected().unwrap().0.parts().0, Kind::Postgres);
+        assert_ne!(
+            secret_storage::account(&book.entries[1].0),
+            secret_storage::account(&book.entries[2].0)
+        );
+        for bad in [json!(null), json!("oracle"), json!("selectdb")] {
+            let mut row = rows[1].clone();
+            row["engine"] = bad;
+            assert!(decode(&row).is_none());
+        }
     }
 
     #[test]
