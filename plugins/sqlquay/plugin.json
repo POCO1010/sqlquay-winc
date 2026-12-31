@@ -40,7 +40,39 @@
       "macos",
       "linux",
       "windows"
-    ]
+    ],
+    "binaries": {
+      "linux-arm64": {
+        "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.1.1/sqlquay-linux-arm64.zip",
+        "sha256": "9bd3d7de763121e9137455b2a1d38287c607d5a4513c8811af4fd0e0e829c50e",
+        "size": 4758753
+      },
+      "linux-x64": {
+        "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.1.1/sqlquay-linux-x64.zip",
+        "sha256": "c56a20d0296cc19a8f52aa712caf8a53abe9a071be29a9f8e4533ef336720f7b",
+        "size": 5082789
+      },
+      "macos-arm64": {
+        "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.1.1/sqlquay-macos-arm64.zip",
+        "sha256": "1b92d52e3a880901719c5df9af4d07f788c87e4c50a9017c442846e777157686",
+        "size": 4358319
+      },
+      "macos-x64": {
+        "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.1.1/sqlquay-macos-x64.zip",
+        "sha256": "03e4f3d42f9ce71344f4b659aa7a526a9b36052d82d7d965db2f18f906420cae",
+        "size": 4751127
+      },
+      "windows-arm64": {
+        "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.1.1/sqlquay-windows-arm64.zip",
+        "sha256": "4eed16bd165e71e59b6b2173d520e2ec16efaf6085cdc0de327255fbdbfd7e89",
+        "size": 4475811
+      },
+      "windows-x64": {
+        "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.1.1/sqlquay-windows-x64.zip",
+        "sha256": "11d67507a2d55de2ae1c9ea3721fb653ce85040fb30bc21a9ff75a4c85c6ba84",
+        "size": 4903480
+      }
+    }
   },
   "contributes": {
     "pages": [
