@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- Resume previews after a successful manual connection to a saved SelectDB profile. Explain recovery in timeout and pause messages. Never retry the failed request.
+- On Linux, coordinate previews across users with an abstract Unix socket instead of a persistent lock file in /tmp.
+
 ## 0.1.1
 
 - Reuse authorized credentials in memory per connection and process. Do not prompt again on automatic previews after a refusal.
