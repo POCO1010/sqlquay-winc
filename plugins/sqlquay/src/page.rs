@@ -92,10 +92,17 @@ fn browse(link: &Link, server: Server, typed: String, number: u64) -> Result<Scr
             return Err(crate::tr("schema.changed").into());
         }
         crate::binding::attach(link.tab, server);
-        if number != 0
-            && let Err(e) = profile::success(server)
-        {
-            crate::link::alarm(&link.host, e);
+        // Job zero restores a tab automatically; it must not lift a timeout pause.
+        if number != 0 {
+            match profile::success(server) {
+                Ok(true) => {
+                    if let Err(e) = crate::direct_preview::resume() {
+                        crate::link::alarm(&link.host, &e);
+                    }
+                }
+                Ok(false) => {}
+                Err(e) => crate::link::alarm(&link.host, e),
+            }
         }
     }
     link.send("winc/setTitle", json!({"title":title}));

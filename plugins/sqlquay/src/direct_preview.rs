@@ -251,8 +251,62 @@ fn timeout(err: &str) -> bool {
     .any(|w| e.contains(w))
 }
 
+// A manual connection may release the pause, never replay the failed request.
+pub fn resume() -> Result<()> {
+    let stop = gate()?;
+    if !stop
+        .try_exists()
+        .map_err(|_| crate::tr("preview.resumeFailed"))?
+    {
+        return Ok(());
+    }
+    let _lock = lock()?;
+    resume_at(&stop)
+}
+
+fn resume_at(stop: &std::path::Path) -> Result<()> {
+    match std::fs::remove_file(stop) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(crate::tr("preview.resumeFailed").into()),
+    }
+}
+
+const CUSTOM_LOCK: Option<&str> = option_env!("SQLQUAY_PREVIEW_LOCK_NAME");
+
+#[cfg(target_os = "linux")]
+fn lock() -> Result<std::os::fd::OwnedFd> {
+    // Explicit lock files coordinate with external tools. Otherwise reserve a
+    // kernel name across users, without leaving a first-owner file in /tmp.
+    if let Some(name) = CUSTOM_LOCK {
+        return file_lock(name).map(Into::into);
+    }
+    abstract_lock(b"poco1010.sqlquay.preview")
+}
+
+#[cfg(target_os = "linux")]
+fn abstract_lock(name: &[u8]) -> Result<std::os::fd::OwnedFd> {
+    use std::os::{
+        linux::net::SocketAddrExt,
+        unix::net::{SocketAddr, UnixDatagram},
+    };
+    let addr = SocketAddr::from_abstract_name(name).map_err(|_| crate::tr("preview.badLock"))?;
+    UnixDatagram::bind_addr(&addr).map(Into::into).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AddrInUse {
+            crate::tr("preview.busy")
+        } else {
+            crate::tr("preview.lock")
+        }
+        .to_owned()
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
 fn lock() -> Result<File> {
-    let name = option_env!("SQLQUAY_PREVIEW_LOCK_NAME").unwrap_or("sqlquay-preview.lock");
+    file_lock(CUSTOM_LOCK.unwrap_or("sqlquay-preview.lock"))
+}
+
+fn file_lock(name: &str) -> Result<File> {
     let root = if cfg!(windows) {
         std::env::temp_dir()
     } else {
@@ -324,6 +378,36 @@ pub fn fetch(target: &Target, rows: bool, job: Option<(&crate::link::Link, u64)>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reconnect_clears_pause_without_retrying() {
+        let dir = std::env::temp_dir().join(format!("sqlquay-test-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let stop = dir.join("preview.stopped");
+        File::create_new(&stop).unwrap();
+        resume_at(&stop).unwrap();
+        assert!(!stop.exists());
+        resume_at(&stop).unwrap();
+        std::fs::create_dir(&stop).unwrap();
+        assert!(resume_at(&stop).is_err());
+        std::fs::remove_dir(&stop).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_default_avoids_first_user_owned_lock() {
+        use std::os::linux::net::SocketAddrExt;
+        let guard = lock().unwrap();
+        let socket = std::os::unix::net::UnixDatagram::from(guard);
+        assert_eq!(
+            socket.local_addr().unwrap().as_abstract_name(),
+            Some(b"poco1010.sqlquay.preview".as_slice())
+        );
+        assert_eq!(lock().unwrap_err(), crate::tr("preview.busy"));
+        drop(socket);
+        assert!(lock().is_ok());
+    }
+
     #[test]
     fn unrelated_cardinality_is_not_a_scan_estimate() {
         for boundary in [

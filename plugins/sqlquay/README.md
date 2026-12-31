@@ -36,6 +36,8 @@ Enable LSP in Winc and add the following SQL command to the user configuration, 
 
 Hover over a table name in a local SQL file to see its columns, types and comments. Metadata stays in memory for two minutes. Only the caret line shows **Preview data**. Hovering over a table moves the action to that line for about three seconds. It disappears when neither line references a table. Click the action to load a sample. Choose a table first if a line contains several. Alternatively, place the cursor on a table and choose **SQLQuay · Structure → Data**.
 
+After a timeout or disconnect, previews pause without retrying. Manually connect to a saved SelectDB profile to resume. Reopening a tab does not clear the pause. On Linux, an abstract Unix socket serializes previews across users in the same network namespace without leaving a lock file.
+
 ## Data and permissions
 
 - The local executable processes SQL documents and selections, opens SQLite files and manages result tabs. It does not discover connections from workspace environment files. Command access arranges result panes. Remote SQLite files up to 256 MiB may be copied to this machine by Winc.

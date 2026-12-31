@@ -202,19 +202,21 @@ fn writer() -> Result<fs::File, &'static str> {
     Ok(file)
 }
 
-pub fn success(server: &Server) -> Result<(), &'static str> {
+/// True only for a successfully connected saved SelectDB profile.
+pub fn success(server: &Server) -> Result<bool, &'static str> {
     if !server.selectdb() {
-        return Ok(());
+        return Ok(false);
     }
     let _lock = writer()?;
     let mut book = load()?;
-    if let Some(i) = book.index(server)
-        && book.last != Some(i)
-    {
+    let Some(i) = book.index(server) else {
+        return Ok(false);
+    };
+    if book.last != Some(i) {
         book.connected(i);
         write(&book).map_err(|_| crate::tr("profile.recent"))?;
     }
-    Ok(())
+    Ok(true)
 }
 
 pub fn save(server: &Server, secret: Option<&str>) -> Result<Book, &'static str> {
