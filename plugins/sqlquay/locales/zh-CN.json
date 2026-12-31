@@ -168,7 +168,7 @@
   "preview.tip": "{table} · 最多 100 行",
   "secret.restart": "密码已更新，但连接配置未能写入。请重启 Winc 后再使用。",
   "preview.sourceLimit": "预计扫描 {n} 行，超过 10 万行，未读取数据。",
-  "preview.qualify": "多个模式中有同名表，请用 schema.table 指定。",
+  "preview.guard": "无法更新预览保护文件。请检查插件配置目录权限，再手动重连。",
   "preview.physical": "无法确认可预览的物理表，请检查表类型、权限和统计信息。",
   "profile.options": "保存连接仅保留主机、端口、用户、库名和 TLS。请移除额外的驱动参数，或直接连接。"
 }

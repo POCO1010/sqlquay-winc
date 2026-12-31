@@ -19,6 +19,8 @@ pub struct Object {
     pub schema: String,
     pub name: String,
     pub view: bool,
+    /// Can an unqualified reference resolve to this object?
+    pub visible: bool,
 }
 
 pub struct Column {

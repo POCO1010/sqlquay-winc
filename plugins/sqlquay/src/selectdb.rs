@@ -347,6 +347,7 @@ impl Database for Db {
             .iter()
             .map(|row| {
                 Ok(Object {
+                    visible: true,
                     schema: self.schema.clone(),
                     name: row.get(0).ok_or(crate::tr("selectdb.noTable"))?,
                     view: row.get::<String, _>(1).is_some_and(|s| s.contains("VIEW")),
@@ -533,6 +534,7 @@ mod tests {
     #[test]
     fn preview_escapes_names_and_filter() {
         let object = Object {
+            visible: true,
             schema: "demo".into(),
             name: "a`b".into(),
             view: false,

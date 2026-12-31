@@ -142,17 +142,31 @@ const STEADY: &str =
 const CLASS: &str = "pg_catalog.pg_class c \
     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace AND n.nspname = $1 AND c.relname = $2";
 
-impl Database for Db {
-    /// The current schema comes first. Partitions are left out, their table has all rows.
-    fn objects(&mut self, max: usize) -> Result<(Vec<Object>, usize)> {
-        let sql = format!(
-            "SELECT n.nspname::text, c.relname::text, c.relkind IN ('v', 'm'), count(*) OVER () \
+fn objects_sql(max: usize) -> String {
+    // The structure page requests usize::MAX, beyond PostgreSQL's signed LIMIT.
+    let max = max.min(i64::MAX as usize);
+    format!(
+        "SELECT n.nspname::text, c.relname::text, c.relkind IN ('v', 'm'), count(*) OVER (), pg_catalog.pg_table_is_visible(c.oid) \
              FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
              WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND NOT c.relispartition \
              AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_' \
              ORDER BY n.nspname IS DISTINCT FROM current_schema(), n.nspname, c.relname \
              LIMIT {max}"
-        );
+    )
+}
+
+#[test]
+fn structure_page_uses_signed_limit_and_server_visibility() {
+    let sql = objects_sql(usize::MAX);
+    assert!(sql.ends_with("LIMIT 9223372036854775807"));
+    assert!(sql.contains("pg_catalog.pg_table_is_visible(c.oid)"));
+    assert!(objects_sql(1000).ends_with("LIMIT 1000"));
+}
+
+impl Database for Db {
+    /// The current schema comes first. Partitions are left out, their table has all rows.
+    fn objects(&mut self, max: usize) -> Result<(Vec<Object>, usize)> {
+        let sql = objects_sql(max);
         let rows = self.query(&sql, &[])?;
         let total = rows.first().map_or(0, |row| row.get::<_, i64>(3) as usize);
         let list = (rows.iter())
@@ -160,6 +174,7 @@ impl Database for Db {
                 schema: row.get(0),
                 name: row.get(1),
                 view: row.get(2),
+                visible: row.get(4),
             })
             .collect();
         Ok((list, total))

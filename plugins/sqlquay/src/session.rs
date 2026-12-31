@@ -280,6 +280,35 @@ fn more(host: &Host, key: &str, shown: usize, total: usize) -> String {
         .format(key, &[("shown", &shown), ("total", &total)])
 }
 
+fn switch_draft(link: &Link, server: &Server) {
+    let (prior, mut drafts, sql) = {
+        let mut shown = link.shown();
+        (
+            shown.connection.take(),
+            std::mem::take(&mut shown.drafts),
+            std::mem::take(&mut shown.sql),
+        )
+    };
+    if let Some(key) = prior {
+        drafts.insert(key, sql);
+    }
+    link.reset();
+    let mut shown = link.shown();
+    shown.selectdb = server.selectdb();
+    if let Some(account) = crate::secret_storage::account(server) {
+        shown.sql = drafts.remove(&account).unwrap_or_default();
+        shown.connection = Some(account);
+        shown.view = QUERY;
+    }
+    shown.drafts = drafts;
+}
+
+fn find_object(objects: &[Object], schema: Option<&str>, table: &str) -> Option<usize> {
+    objects
+        .iter()
+        .position(|o| o.name == table && !o.view && schema.map_or(o.visible, |db| db == o.schema))
+}
+
 impl Session {
     /// Opens `source` and reads its list of tables.
     pub fn open(link: &Link, source: Source) -> Result<Self> {
@@ -306,30 +335,7 @@ impl Session {
         };
         session.list(link)?;
         if let Source::Server { server, .. } = &session.source {
-            let (prior, mut drafts, sql) = {
-                let mut shown = link.shown();
-                (
-                    shown.connection.take(),
-                    std::mem::take(&mut shown.drafts),
-                    std::mem::take(&mut shown.sql),
-                )
-            };
-            if let Some(key) = prior {
-                drafts.insert(key, sql);
-            }
-            link.reset();
-            if let Some(account) = crate::secret_storage::account(server) {
-                let mut shown = link.shown();
-                shown.connection = Some(account);
-                shown.selectdb = server.selectdb();
-                if let Some(key) = &shown.connection
-                    && let Some(saved) = drafts.remove(key)
-                {
-                    shown.sql = saved;
-                }
-                shown.drafts = drafts;
-                shown.view = QUERY;
-            }
+            switch_draft(link, server);
         }
         Ok(session)
     }
@@ -433,9 +439,7 @@ impl Session {
             .and_then(|doc| crate::sql_table::target(&doc))
             .and_then(|(schema, table)| {
                 let pg = matches!(&self.source, Source::Server { server, .. } if server.parts().0 == Kind::Postgres);
-                let (schema, table) = if pg {
-                    (schema.as_deref().map(crate::sql_table::pg_name), crate::sql_table::pg_name(&table))
-                } else { (schema, table) };
+                let crate::sql_table::Table { schema, table } = crate::sql_table::Table { schema, table }.normalized(pg);
                 if let Source::Server { server, .. } = &self.source
                     && !pg
                     && let Some(db) = &schema
@@ -443,16 +447,7 @@ impl Session {
                 {
                     return Err(crate::TEXT.format("schema.wrongDb", &[("db", &db.to_string())]));
                 }
-                if pg && schema.is_none() && self.objects.iter().filter(|o| o.name == table).count() > 1 {
-                    return Err(crate::tr("preview.qualify").to_owned());
-                }
-                self.objects
-                    .iter()
-                    .position(|o| {
-                        o.name == table
-                            && !o.view
-                            && schema.as_ref().is_none_or(|db| db == &o.schema)
-                    })
+                find_object(&self.objects, schema.as_deref(), &table)
                     .ok_or_else(|| {
                         crate::TEXT.format("schema.missing", &[("table", &table.to_string())])
                     })
@@ -1054,5 +1049,32 @@ fn statement(text: &str, cursor: usize) -> &str {
     match text[start..].trim() {
         "" => last,
         rest => rest,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn temporary_connection_preserves_saved_draft() {
+        let link = Link::new(Host::new(std::io::sink(), crate::catalog()), "server", 1);
+        let saved = Server::parse("postgres://demo@localhost/demo").unwrap();
+        switch_draft(&link, &saved);
+        link.shown().sql = "SELECT 42".into();
+        switch_draft(&link, &Server::parse("mysql://demo@localhost").unwrap());
+        assert!(link.shown().sql.is_empty());
+        switch_draft(&link, &saved);
+        assert_eq!(link.shown().sql, "SELECT 42");
+    }
+    #[test]
+    fn unrelated_schema_is_not_a_fallback() {
+        let objects = [Object {
+            schema: "unrelated".into(),
+            visible: false,
+            name: "orders".into(),
+            view: false,
+        }];
+        assert_eq!(find_object(&objects, None, "orders"), None);
+        assert_eq!(find_object(&objects, Some("unrelated"), "orders"), Some(0));
     }
 }

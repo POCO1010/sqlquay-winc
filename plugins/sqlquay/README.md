@@ -16,7 +16,7 @@ Open **SQLQuay · Connect** from the command palette or the SQL toolbar. Choose 
 
 The MySQL text protocol is used for Alibaba Cloud SelectDB FE endpoints. Other MySQL and MariaDB hosts retain the standard driver. Use a read-only account. In URL mode, set `sslmode=verify-full` to require TLS with certificate and hostname verification. The default `prefer` mode does not validate certificates and permits plaintext if the server does not support TLS.
 
-Profiles distinguish engine, host, port, user, database and TLS. PostgreSQL session options are for one-off connections only. Existing SelectDB credentials work without migration. Reopening restores the last successful saved connection if its password is remembered. For PostgreSQL use `sales.orders` or `sales."Orders"`. Hover and inline preview resolve unqualified tables on the server search path. Qualify ambiguous names in the Structure page. PostgreSQL samples exclude tables with row-level security, parent tables and tables without statistics.
+Profiles distinguish engine, host, port, user, database and TLS. PostgreSQL session options are for one-off connections only. Existing SelectDB credentials work without migration. Reopening restores the last successful saved connection if its password is remembered. For PostgreSQL use `sales.orders` or `sales."Orders"`. Hover and inline preview resolve unqualified tables on the server search path. The Structure page also uses the active search path. PostgreSQL samples exclude tables with row-level security, parent tables and tables without statistics.
 
 ## SQL hover
 

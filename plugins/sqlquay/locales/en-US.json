@@ -168,7 +168,7 @@
   "preview.tip": "{table} · up to 100 rows",
   "secret.restart": "Password updated, but the profile could not be saved. Restart Winc before continuing.",
   "preview.sourceLimit": "Estimated scan of {n} rows exceeds 100,000. No rows were read.",
-  "preview.qualify": "Multiple schemas contain that name. Use schema.table.",
+  "preview.guard": "Cannot update the preview safety file. Check the plugin settings directory permissions before reconnecting.",
   "preview.physical": "Cannot verify a physical table for preview. Check table type, privileges and statistics.",
   "profile.options": "Profiles store host, port, user, database and TLS only. Remove extra driver options or connect without saving."
 }

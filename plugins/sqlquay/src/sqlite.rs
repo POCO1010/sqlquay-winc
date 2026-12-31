@@ -171,6 +171,7 @@ impl Database for Db {
                    AND name NOT LIKE 'sqlite!_%' ESCAPE '!' ORDER BY name";
         let list = read(&self.conn, sql, [], |row| {
             Ok(Object {
+                visible: true,
                 schema: String::new(),
                 name: row.get(0)?,
                 view: row.get(1)?,

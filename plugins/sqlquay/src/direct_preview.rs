@@ -31,16 +31,10 @@ impl Target {
     fn resolve(server: Server, table: &Table, uri: Option<&str>, catalog: bool) -> Result<Self> {
         let (kind, _, _, _, database) = server.parts();
         let pg = kind == Kind::Postgres;
-        let normalize = |x: &str| {
-            if pg && !catalog {
-                sql_table::pg_name(x)
-            } else {
-                x.to_owned()
-            }
-        };
-        let name = normalize(&table.table);
+        let table = table.clone().normalized(pg && !catalog);
+        let name = table.table;
         let schema = if pg {
-            table.schema.as_deref().map(normalize).unwrap_or_default()
+            table.schema.clone().unwrap_or_default()
         } else {
             if table.schema.as_ref().is_some_and(|s| s != &database) {
                 return Err(
@@ -520,7 +514,7 @@ pub fn fetch(target: &Target, rows: bool, job: Option<(&crate::link::Link, u64)>
         }
         target.check()
     };
-    let result = (|| {
+    let result = guarded(&stop, || {
         if server.parts().0 == Kind::Postgres {
             let mut db = postgres::Db::preview_connect(&server).map_err(sanitized)?;
             if let Some((link, _)) = job {
@@ -553,14 +547,28 @@ pub fn fetch(target: &Target, rows: bool, job: Option<(&crate::link::Link, u64)>
                 db.preview_read(sql).map_err(sanitized)
             })
         }
-    })();
+    });
+    target.check()?;
+    result
+}
+
+fn guarded(stop: &std::path::Path, run: impl FnOnce() -> Result<Value>) -> Result<Value> {
+    // Arm before opening the database. A timeout or crash leaves a durable
+    // pause; an unwritable profile must not let another hover retry.
+    File::create_new(stop).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            crate::tr("preview.blocked")
+        } else {
+            crate::tr("preview.guard")
+        }
+    })?;
+    let result = run();
     if let Err(msg) = &result
         && timeout(msg)
     {
-        let _ = File::options().create_new(true).write(true).open(stop);
         return Err(crate::tr("preview.timeout").into());
     }
-    target.check()?;
+    std::fs::remove_file(stop).map_err(|_| crate::tr("preview.guard"))?;
     result
 }
 
@@ -571,6 +579,20 @@ mod tests {
         items.iter().map(|x| Some(x.to_string())).collect()
     }
 
+    #[test]
+    fn gate_must_be_writable_before_any_request() {
+        let dir = std::env::temp_dir().join(format!("sqlquay-guard-{}", std::process::id()));
+        let stop = dir.join("preview.stopped");
+        assert!(guarded(&stop, || Ok(Value::Null)).is_err());
+        std::fs::create_dir(&dir).unwrap();
+        assert!(guarded(&stop, || Err("timeout".into())).is_err());
+        assert!(stop.exists());
+        assert!(guarded(&stop, || panic!()).is_err());
+        resume_at(&stop).unwrap();
+        assert!(guarded(&stop, || Ok(Value::Null)).is_ok());
+        assert!(!stop.exists());
+        std::fs::remove_dir(dir).unwrap();
+    }
     #[test]
     fn postgres_target_uses_schema_not_database() {
         let pg = Server::parse("postgres://reader@localhost/app").unwrap();

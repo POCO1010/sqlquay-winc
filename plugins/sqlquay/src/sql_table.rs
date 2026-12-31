@@ -51,8 +51,20 @@ pub struct Table {
     pub table: String,
 }
 
+impl Table {
+    pub fn normalized(self, postgres: bool) -> Self {
+        if !postgres {
+            return self;
+        }
+        Self {
+            schema: self.schema.as_deref().map(pg_name),
+            table: pg_name(&self.table),
+        }
+    }
+}
+
 // SQL text keeps double quotes until the active PostgreSQL connection is known.
-pub fn pg_name(name: &str) -> String {
+fn pg_name(name: &str) -> String {
     name.strip_prefix('"')
         .and_then(|s| s.strip_suffix('"'))
         .map(str::to_owned)
@@ -162,7 +174,9 @@ fn scan(
         } else {
             begin <= start && start <= i
         };
-        let eligible = prev != "."
+        let eligible = !table.is_empty()
+            && schema.as_ref().is_none_or(|v| !v.is_empty())
+            && prev != "."
             && !tail.starts_with('.')
             && !(tail.starts_with('(') && matches!(prev.as_str(), "FROM" | "JOIN"))
             && !(schema.is_none() && ctes.contains(&keyword));
@@ -210,21 +224,26 @@ fn scan(
 
 fn identifier(text: &str, i: &mut usize) -> Option<String> {
     let s = &text[*i..];
-    if let Some(rest) = s.strip_prefix('"') {
-        let n = rest.find('"')?;
-        if n == 0 || rest[..n].contains(['\r', '\n']) {
-            return None;
+    if let Some(quote @ ('"' | '\x60')) = s.chars().next() {
+        let mut end = 1;
+        loop {
+            let Some(offset) = s[end..].find(quote) else {
+                // Never interpret the contents of an unfinished quote as SQL.
+                *i = text.len();
+                return Some(String::new());
+            };
+            end += offset + 1;
+            if !s[end..].starts_with(quote) {
+                break;
+            }
+            end += 1;
         }
-        *i += n + 2;
-        return Some(s[..n + 2].to_owned());
-    }
-    if let Some(rest) = s.strip_prefix('\x60') {
-        let n = rest.find('\x60')?;
-        if n == 0 || rest[..n].contains(['\r', '\n']) {
-            return None;
+        *i += end;
+        let inner = &s[1..end - 1];
+        if inner.is_empty() || inner.contains([quote, '\r', '\n']) {
+            return Some(String::new());
         }
-        *i += n + 2;
-        return Some(rest[..n].to_owned());
+        return Some(if quote == '"' { &s[..end] } else { inner }.to_owned());
     }
     let n = s
         .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
@@ -293,6 +312,13 @@ pub fn sensitive(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn escaped_quotes_never_target_a_prefix() {
+        for sql in [r#"FROM "orders""archive""#, "FROM `orders``archive`"] {
+            assert!(tables(sql).is_empty());
+            assert_eq!(locate(sql, 8, 8), None);
+        }
+    }
     #[test]
     fn physical_table_only() {
         for sql in [
