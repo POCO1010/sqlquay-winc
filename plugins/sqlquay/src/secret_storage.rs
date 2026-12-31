@@ -2,6 +2,37 @@
 use crate::server::Server;
 use keyring::{Entry, Error};
 use serde_json::json;
+use std::{
+    collections::HashMap,
+    sync::{LazyLock, Mutex},
+};
+use zeroize::Zeroizing;
+
+// The main plugin and SQL language server have separate address spaces.
+// Do not send passwords over the document binding channel.
+struct Cached {
+    revision: u64,
+    secret: Result<Zeroizing<Vec<u8>>, &'static str>,
+}
+
+static SESSION: LazyLock<Mutex<HashMap<String, Cached>>> = LazyLock::new(Mutex::default);
+
+pub fn clear() {
+    SESSION.lock().unwrap().clear();
+}
+
+// A different plugin window may have rotated or removed a credential.
+// Never block the event loop while another request waits for OS approval.
+pub fn prune(entries: &[(Server, bool)], versions: &[u64]) {
+    let Ok(mut cache) = SESSION.try_lock() else {
+        return;
+    };
+    cache.retain(|id, cached| {
+        entries.iter().zip(versions).any(|((s, saved), version)| {
+            *saved && *version == cached.revision && account(s).as_ref() == Some(id)
+        })
+    });
+}
 
 const SERVICE: &str = "io.github.poco1010.sqlquay-winc.selectdb";
 
@@ -26,38 +57,142 @@ pub fn account(server: &Server) -> Option<String> {
     Some(json!([host, port, user, db, tls]).to_string())
 }
 
-pub fn store(id: &str, password: &str) -> Result<(), &'static str> {
+pub fn store(id: &str, password: &str, revision: u64) -> Result<(), &'static str> {
+    let mut cache = SESSION.lock().unwrap();
     entry(id)?
         .set_secret(password.as_bytes())
-        .map_err(|_| crate::tr("secret.save"))
+        .map_err(|_| crate::tr("secret.save"))?;
+    cache.insert(
+        id.to_owned(),
+        Cached {
+            revision,
+            secret: Ok(Zeroizing::new(password.as_bytes().to_vec())),
+        },
+    );
+    Ok(())
 }
 
 pub fn remove(id: &str) -> Result<(), &'static str> {
+    let mut cache = SESSION.lock().unwrap();
     match entry(id)?.delete_credential() {
-        Ok(()) => Ok(()),
-        Err(Error::NoEntry) => Ok(()),
+        Ok(()) | Err(Error::NoEntry) => {
+            cache.remove(id);
+            Ok(())
+        }
         Err(_) => Err(crate::tr("secret.remove")),
     }
 }
 
-pub fn apply(server: Server, id: &str) -> Result<Server, &'static str> {
+pub fn apply(server: Server, id: &str, revision: u64, retry: bool) -> Result<Server, &'static str> {
+    apply_with(server, id, revision, retry, || {
+        entry(id)?
+            .get_secret()
+            .map_err(|_| crate::tr("secret.read"))
+    })
+}
+
+fn apply_with(
+    server: Server,
+    id: &str,
+    revision: u64,
+    retry: bool,
+    read: impl FnOnce() -> Result<Vec<u8>, &'static str>,
+) -> Result<Server, &'static str> {
     if server.has_password() || account(&server).as_deref() != Some(id) {
         return Ok(server);
     }
-    let mut bytes = entry(id)?
-        .get_secret()
-        .map_err(|_| crate::tr("secret.read"))?;
-    let result = match std::str::from_utf8(&bytes) {
-        Ok(p) if !p.is_empty() => Ok(server.with_password(p)),
-        _ => Err(crate::tr("secret.invalid")),
-    };
-    bytes.fill(0);
-    result
+    // Single flight: concurrent requests share either the grant or the refusal.
+    // Only an explicit Connect action may retry a refused read.
+    let mut cache = SESSION.lock().unwrap();
+    if cache
+        .get(id)
+        .is_none_or(|old| old.revision != revision || (retry && old.secret.is_err()))
+    {
+        let secret = read().map(Zeroizing::new).and_then(|bytes| {
+            if bytes.is_empty() || std::str::from_utf8(&bytes).is_err() {
+                Err(crate::tr("secret.invalid"))
+            } else {
+                Ok(bytes)
+            }
+        });
+        cache.insert(id.to_owned(), Cached { revision, secret });
+    }
+    let secret = cache[id].secret.as_ref().map_err(|e| *e)?;
+    let password = std::str::from_utf8(secret).map_err(|_| crate::tr("secret.invalid"))?;
+    Ok(server.with_password(password))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_previews_read_the_keyring_once() {
+        let server =
+            Server::parse("mysql://preview@sample.selectdbfe.rds.aliyuncs.com:9030/test").unwrap();
+        let id = account(&server).unwrap();
+        let mut reads = 0;
+        for _ in 0..10 {
+            assert!(
+                apply_with(server.clone(), &id, 0, false, || {
+                    reads += 1;
+                    Ok(b"synthetic".to_vec())
+                })
+                .unwrap()
+                .has_password()
+            );
+        }
+        assert_eq!(reads, 1);
+    }
+
+    #[test]
+    fn rejected_grant_is_not_requested_by_every_hover() {
+        let s =
+            Server::parse("mysql://denied@sample.selectdbfe.rds.aliyuncs.com:9030/test").unwrap();
+        let id = account(&s).unwrap();
+        assert!(apply_with(s.clone(), &id, 1, false, || Err("denied")).is_err());
+        assert!(apply_with(s.clone(), &id, 1, false, || panic!("duplicate grant")).is_err());
+        assert!(
+            apply_with(s.clone(), &id, 1, true, || Ok(b"new".to_vec()))
+                .unwrap()
+                .has_password()
+        );
+        assert!(
+            apply_with(s.clone(), &id, 1, true, || panic!("cached"))
+                .unwrap()
+                .has_password()
+        );
+        assert!(apply_with(s.clone(), &id, 2, false, || Err("rotated")).is_err());
+        SESSION.lock().unwrap().remove(&id);
+        assert!(
+            apply_with(s, &id, 2, false, || Ok(b"new".to_vec()))
+                .unwrap()
+                .has_password()
+        );
+    }
+
+    #[test]
+    fn simultaneous_previews_share_one_prompt() {
+        let reads = std::sync::atomic::AtomicUsize::new(0);
+        let s = Server::parse("mysql://concurrent@sample.selectdbfe.rds.aliyuncs.com:9030/test")
+            .unwrap();
+        let id = account(&s).unwrap();
+        std::thread::scope(|scope| {
+            for _ in 0..6 {
+                scope.spawn(|| {
+                    assert!(
+                        apply_with(s.clone(), &id, 1, false, || {
+                            reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            Ok(b"fake".to_vec())
+                        })
+                        .unwrap()
+                        .has_password()
+                    )
+                });
+            }
+        });
+        assert_eq!(reads.into_inner(), 1);
+    }
 
     #[test]
     fn exact_identity_only() {
@@ -75,10 +210,10 @@ mod tests {
         ] {
             let other = Server::parse(addr).unwrap();
             assert_ne!(account(&other).as_ref(), Some(&id));
-            assert!(!apply(other, &id).unwrap().has_password());
+            assert!(!apply(other, &id, 0, false).unwrap().has_password());
         }
         assert!(
-            apply(s.with_password("fixture"), &id)
+            apply(s.with_password("fixture"), &id, 0, false)
                 .unwrap()
                 .has_password()
         );

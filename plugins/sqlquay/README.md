@@ -2,7 +2,13 @@
 
 English · [简体中文](README.zh-CN.md)
 
-Browse SQLite files, PostgreSQL, MySQL, MariaDB and Alibaba Cloud SelectDB in Winc. Saved connections, SQL hover and one-click table previews are currently specific to SelectDB.
+Checking the type of a join key? Hover over a SelectDB table name in Winc to see columns, types and comments. Click **Preview data** at the end of the line to inspect sample rows without running the whole SQL statement.
+
+- **Inspect a table.** Hover reads metadata only. You can also select a table name and open **SQLQuay · Structure** from the toolbar.
+- **Preview rows.** Choose the table if a line references several. After a scan check, the result pane shows up to 100 rows and eight columns.
+- **Switch connections.** Pick a saved database from the dropdown. Each connection keeps its own SQL draft in the current tab.
+
+These features are for Alibaba Cloud SelectDB. SQLQuay also supports browsing and read-only queries for MySQL, MariaDB, PostgreSQL and SQLite.
 
 ## Connect
 
@@ -28,7 +34,7 @@ Enable LSP in Winc and add the following SQL command to the user configuration, 
 }
 ```
 
-Hover over a table name in a local SQL file to see its columns, types and comments. Metadata stays in memory for two minutes. Click **Preview data** at the end of a line to open a sample. Choose a table first if a line contains several. Alternatively, place the cursor on a table and choose **SQLQuay · Structure → Data**.
+Hover over a table name in a local SQL file to see its columns, types and comments. Metadata stays in memory for two minutes. Only the caret line shows **Preview data**. Hovering over a table moves the action to that line for about three seconds. It disappears when neither line references a table. Click the action to load a sample. Choose a table first if a line contains several. Alternatively, place the cursor on a table and choose **SQLQuay · Structure → Data**.
 
 ## Data and permissions
 
@@ -36,6 +42,6 @@ Hover over a table name in a local SQL file to see its columns, types and commen
 - Connections go directly to the selected database. Running a manual query sends the chosen SQL. Hover sends metadata requests for the identified table, not the document or a data query. Only an explicit preview action requests samples.
 - Both SQL preview actions require a saved connection with a remembered password. They use explicit columns on a single internal OLAP table and check the projection without LIMIT using EXPLAIN. Unknown estimates, multiple scans and estimates over 10 million rows are rejected. Samples use at most eight filtered columns and 100 rows, with a five-second server timeout, a shared lock and no automatic retry.
 - Column-name filtering cannot detect all sensitive information. Ordinary browsing and manual queries are separate from the preview limits. Manual queries accept a single read-only statement; some SQL dialect extensions may be rejected. Stopping client reads does not guarantee server-side cancellation.
-- Non-secret profiles are stored under `poco1010.sqlquay/connections.json` in the Winc user directory. Passwords use a separate OS credential service. Results stay in memory. Temporary `.sqlquay-result` markers are empty. Window bindings and query locks contain no result data.
+- Non-secret profiles are stored under `poco1010.sqlquay/connections.json` in the Winc user directory. Passwords use a separate OS credential service. The plugin and hover server cache authorized credentials separately in memory for the lifetime of each process, so each may prompt once per connection. Updating or forgetting a password invalidates the previous cache. After a denial, use Connect explicitly or save the password again rather than retrying on every hover. Results stay in memory. Temporary `.sqlquay-result` markers are empty. Window bindings and query locks contain no result data.
 
 Independent community plugin based on [Winc Database](https://github.com/DEEIX-AI/winc-plugins/tree/native-v1.0.0/plugins/database). [MIT license](LICENSE).

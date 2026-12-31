@@ -131,15 +131,30 @@ fn describe(req: &Value, response: &Value) -> Result<String, String> {
 #[derive(Default)]
 struct Service {
     docs: HashMap<String, String>,
+    pointed: Option<(String, usize)>,
     cache: HashMap<String, (Instant, String)>,
 }
 impl Service {
     fn hover(&mut self, uri: &str, p: &Value) -> Option<Value> {
         let text = self.docs.get(uri)?;
         let cursor = at(text, &p["position"])?;
-        let (_, _, table) = sql_table::tables(text)
+        let line = usize::try_from(p["position"]["line"].as_u64()?)
+            .ok()?
+            .checked_add(1)?;
+        let hit = sql_table::tables(text)
             .into_iter()
-            .find(|(a, b, _)| *a <= cursor && cursor < *b)?;
+            .find(|(a, b, _)| *a <= cursor && cursor < *b);
+        // Winc asks about words, not pixel motion. Passing over an alias on the
+        // same line should leave enough time to reach the clickable text.
+        if let Some((old_uri, old_line)) = &self.pointed
+            && (old_uri != uri || *old_line != line)
+        {
+            let _ = crate::binding::signal(old_uri, 0);
+            self.pointed = None;
+        }
+        let (_, _, table) = hit?;
+        let _ = crate::binding::signal(uri, line);
+        self.pointed = Some((uri.to_owned(), line));
         let tip = Target::new(&table, Some(uri)).and_then(|req| {
             let key = req.key.clone();
             if let Some((when, msg)) = self.cache.get(&key)
@@ -212,6 +227,9 @@ pub fn serve() {
             }
             "textDocument/didClose" => {
                 state.docs.remove(uri);
+                if state.pointed.as_ref().is_some_and(|(doc, _)| doc == uri) {
+                    state.pointed = None;
+                }
                 continue;
             }
             "textDocument/hover" => state.hover(uri, p).unwrap_or(Value::Null),

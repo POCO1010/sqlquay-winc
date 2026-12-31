@@ -1,6 +1,6 @@
 {
   "plugin.name": "SQLQuay for Winc",
-  "plugin.description": "只读浏览 SQLite、PostgreSQL、MySQL、MariaDB 和 SelectDB，支持 SQL 表结构与数据预览。",
+  "plugin.description": "悬停 SelectDB 表名查看字段、类型和注释，点击行尾预览数据。也支持只读查询 MySQL、MariaDB、PostgreSQL 和 SQLite。",
   "page.database": "SQLQuay · SQLite",
   "page.server": "SQLQuay · 连接",
   "upgrade": "当前 Winc 版本无法显示数据库页面。请更新 Winc，或通过“打开方式”选择其他查看器。",
@@ -164,5 +164,6 @@
   "schema.missing": "当前库未找到物理表 {table}。请确认连接和表名。",
   "schema.title": "表结构 · {table}",
   "profile.switchFailed": "切换失败，仍使用原连接：{msg}",
-  "preview.tip": "{table} · 最多 100 行"
+  "preview.tip": "{table} · 最多 100 行",
+  "secret.restart": "密码已更新，但连接配置未能写入。请重启 Winc 后再使用。"
 }

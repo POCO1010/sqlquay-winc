@@ -30,6 +30,8 @@ pub struct Book {
     pub entries: Vec<(Server, bool)>,
     pub last: Option<usize>,
     recent: Vec<usize>,
+    // Public change counters, not credentials. Other processes discard stale grants.
+    versions: Vec<u64>,
 }
 
 impl Book {
@@ -49,6 +51,7 @@ impl Book {
 
     fn remove(&mut self, i: usize) {
         self.entries.remove(i);
+        self.versions.remove(i);
         self.recent.retain(|&old| old != i);
         for index in &mut self.recent {
             if *index > i {
@@ -87,7 +90,11 @@ pub fn load() -> Result<Book, &'static str> {
         Ok(m) if m.is_file() && m.len() <= LIMIT as u64 => (),
         _ => return Err(invalid()),
     }
-    parse(serde_json::from_slice(&fs::read(path).map_err(|_| invalid())?).map_err(|_| invalid())?)
+    let book = parse(
+        serde_json::from_slice(&fs::read(path).map_err(|_| invalid())?).map_err(|_| invalid())?,
+    )?;
+    secret_storage::prune(&book.entries, &book.versions);
+    Ok(book)
 }
 
 fn parse(v: Value) -> Result<Book, &'static str> {
@@ -117,6 +124,7 @@ fn parse(v: Value) -> Result<Book, &'static str> {
         entries: Vec::new(),
         last,
         recent,
+        versions: Vec::new(),
     };
     for row in rows {
         let server = decode(row).ok_or(invalid())?;
@@ -124,6 +132,10 @@ fn parse(v: Value) -> Result<Book, &'static str> {
         if remembered && secret_storage::account(&server).is_none() {
             return Err(invalid());
         }
+        book.versions.push(match row.get("credentialRevision") {
+            None => 0,
+            Some(value) => value.as_u64().ok_or(invalid())?,
+        });
         book.entries.push((server, remembered));
     }
     Ok(book)
@@ -156,6 +168,14 @@ fn decode(v: &Value) -> Option<Server> {
 }
 
 pub fn connect(server: Server) -> Result<Server, &'static str> {
+    resolve(server, false)
+}
+
+pub fn explicit_connect(server: Server) -> Result<Server, &'static str> {
+    resolve(server, true)
+}
+
+fn resolve(server: Server, retry: bool) -> Result<Server, &'static str> {
     if !server.selectdb() || server.has_password() {
         return Ok(server);
     }
@@ -164,7 +184,7 @@ pub fn connect(server: Server) -> Result<Server, &'static str> {
         && book.entries[i].1
     {
         let id = secret_storage::account(&server).ok_or(invalid())?;
-        return secret_storage::apply(server, &id);
+        return secret_storage::apply(server, &id, book.versions[i], retry);
     }
     Ok(server)
 }
@@ -207,6 +227,7 @@ pub fn save(server: &Server, secret: Option<&str>) -> Result<Book, &'static str>
         Some(i) => i,
         None => {
             book.entries.push((clean, false));
+            book.versions.push(0);
             book.entries.len() - 1
         }
     };
@@ -215,12 +236,18 @@ pub fn save(server: &Server, secret: Option<&str>) -> Result<Book, &'static str>
             return Err(crate::tr("profile.password"));
         }
         let id = secret_storage::account(server).ok_or(crate::tr("profile.required"))?;
-        secret_storage::store(&id, password)?;
-        if book.entries[i].1 {
-            return Ok(book);
-        }
+        let updating = book.entries[i].1;
+        let version = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| invalid())?
+            .as_micros() as u64;
+        book.versions[i] = version.max(book.versions[i].saturating_add(1));
+        secret_storage::store(&id, password, book.versions[i])?;
         book.entries[i].1 = true;
         if write(&book).is_err() {
+            if updating {
+                return Err(crate::tr("secret.restart"));
+            }
             secret_storage::remove(&id)?;
             return Err(crate::tr("profile.rollback"));
         }
@@ -259,7 +286,14 @@ fn write(book: &Book) -> io::Result<()> {
     let rows = book
         .entries
         .iter()
-        .map(|(s, p)| encode(s, *p))
+        .enumerate()
+        .map(|(i, (s, p))| {
+            let mut row = encode(s, *p)?;
+            if *p {
+                row["credentialRevision"] = json!(book.versions[i]);
+            }
+            Ok::<Value, &'static str>(row)
+        })
         .collect::<Result<Vec<_>, _>>()
         .map_err(io::Error::other)?;
     let v = json!({"connections":rows,"last":book.last,"recent":book.recent});
@@ -311,6 +345,22 @@ mod tests {
         book.remove(0);
         assert!(book.selected().is_none());
     }
+    #[test]
+    fn credential_versions_follow_identity_not_selection_order() {
+        let mut second = sample("b");
+        second["credentialRevision"] = json!(42);
+        let mut book = parse(json!({"connections":[sample("a"),second],"last":0})).unwrap();
+        assert_eq!(book.versions, [0, 42]);
+        book.connected(1);
+        book.connected(0);
+        assert_eq!(book.versions, [0, 42]);
+        book.remove(0);
+        assert_eq!(book.versions, [42]);
+        let mut invalid = sample("c");
+        invalid["credentialRevision"] = json!("bad");
+        assert!(parse(invalid).is_err());
+    }
+
     #[test]
     fn legacy_and_invalid_indexes() {
         assert_eq!(parse(sample("a")).unwrap().last, Some(0));

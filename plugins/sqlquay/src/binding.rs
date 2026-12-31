@@ -129,8 +129,59 @@ pub fn opened(id: u64, path: &Path) {
     w.documents.insert(id, (doc, lease));
 }
 pub fn closed(id: u64) {
-    WINDOW.lock().unwrap().documents.remove(&id);
+    if let Some((doc, _)) = WINDOW.lock().unwrap().documents.remove(&id)
+        && let Ok(dir) = folder()
+    {
+        let _ = fs::remove_file(dir.join(format!("hover-{doc:016x}")));
+    }
 }
+// The language server and Winc's document handler are separate processes.
+// Signal only a line number, never SQL, a connection, or a preview request.
+pub fn signal_path(path: &Path) -> Option<PathBuf> {
+    if !path.is_absolute() {
+        return None;
+    }
+    Some(folder().ok()?.join(format!("hover-{:016x}", key(path))))
+}
+
+pub fn signal(uri: &str, line: usize) -> io::Result<()> {
+    use std::io::Write;
+    let Some(path) = Url::parse(uri)
+        .ok()
+        .and_then(|u| u.to_file_path().ok())
+        .and_then(|p| signal_path(&p))
+    else {
+        return Ok(());
+    };
+    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut f = File::options().create_new(true).write(true).open(&temp)?;
+    let result = f
+        .write_all(&(line as u64).to_le_bytes())
+        .and_then(|_| fs::rename(&temp, &path));
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    result
+}
+
+pub fn read_signal(
+    path: &Path,
+    after: Option<std::time::SystemTime>,
+) -> Option<(std::time::SystemTime, usize)> {
+    use std::io::Read;
+    let meta = path.symlink_metadata().ok()?;
+    if !meta.is_file() || meta.len() != 8 {
+        return None;
+    }
+    let when = meta.modified().ok()?;
+    if after.is_some_and(|t| t >= when) {
+        return None;
+    }
+    let mut buf = [0u8; 8];
+    File::open(path).ok()?.read_exact(&mut buf).ok()?;
+    Some((when, u64::from_le_bytes(buf) as usize))
+}
+
 fn for_file(path: &Path) -> Result<u64, String> {
     let prefix = format!("{:016x}.", key(path));
     let mut active = None;

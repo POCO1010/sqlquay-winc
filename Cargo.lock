@@ -1887,6 +1887,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "sqlquay-winc"
+version = "0.1.1"
+dependencies = [
+ "keyring",
+ "mysql",
+ "postgres",
+ "rusqlite",
+ "rustls",
+ "serde_json",
+ "sqlparser",
+ "tokio-postgres-rustls",
+ "url",
+ "webpki-roots",
+ "winc-plugin",
+ "zeroize",
+]
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2399,23 +2417,6 @@ name = "winapi-x86_64-pc-windows-gnu"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
-
-[[package]]
-name = "sqlquay-winc"
-version = "0.1.0"
-dependencies = [
- "keyring",
- "mysql",
- "postgres",
- "rusqlite",
- "rustls",
- "serde_json",
- "sqlparser",
- "tokio-postgres-rustls",
- "url",
- "webpki-roots",
- "winc-plugin",
-]
 
 [[package]]
 name = "winc-plugin"
