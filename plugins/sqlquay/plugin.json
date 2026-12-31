@@ -44,33 +44,33 @@
     "binaries": {
       "linux-arm64": {
         "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.2.0/sqlquay-linux-arm64.zip",
-        "sha256": "3b1fba9ada86115be0a7bf30ba776dab861dc9d503a5e8f8c13f09ac0b74c71f",
-        "size": 4776197
+        "sha256": "9002bd65584583b7f438c9c9b7bd6bcc5de1cce4055d0d6f46fd9ce0f5b6a7f4",
+        "size": 4777179
       },
       "linux-x64": {
         "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.2.0/sqlquay-linux-x64.zip",
-        "sha256": "206322f4a86da82fbe0b04daadbb82ec3ae40cd85657e9676414c21740a189ff",
-        "size": 5104340
+        "sha256": "9091cc1530aa4d4be7c53aa7b40c2094afb41cce80b0f4078f25f7f929b0c750",
+        "size": 5105367
       },
       "macos-arm64": {
         "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.2.0/sqlquay-macos-arm64.zip",
-        "sha256": "bb195180c10a8c60c0cb1289fa8bd2709cf7af780447f7c24e6751b60e978817",
-        "size": 4377657
+        "sha256": "bb115ae12e9016a9d876e10bb3d2ee1294e6ccb352114b63f0b7487fe5708ffe",
+        "size": 4377603
       },
       "macos-x64": {
         "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.2.0/sqlquay-macos-x64.zip",
-        "sha256": "138135d9c8b4afd2c574fac5a85f1a27bc5958ce171b48543362dda0f292a2e6",
-        "size": 4775437
+        "sha256": "66a915544eba99881c265e8d45e73d972d9259482fb7051638c2f0eb0a65cabc",
+        "size": 4776713
       },
       "windows-arm64": {
         "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.2.0/sqlquay-windows-arm64.zip",
-        "sha256": "c5194ac6638e7cd87e1eea4f9a52b64e32f7e6fa38feaa64fb5d69d434d3e623",
-        "size": 4496447
+        "sha256": "f2267c9d1ec0f4b9e3b91e0d3c6d25cf0b129b65cb54149bf11e5ad743b1f33a",
+        "size": 4496565
       },
       "windows-x64": {
         "url": "https://github.com/POCO1010/sqlquay-winc/releases/download/v0.2.0/sqlquay-windows-x64.zip",
-        "sha256": "8e6e44e7f98b5dc8d9752e39f077a8246d403e47a1e6feba95b555e8073b8d60",
-        "size": 4928561
+        "sha256": "fa0aa6c36685a9de37db42c4ad7edcf6606f4d710f538709c0061d525cd09c3e",
+        "size": 4928926
       }
     }
   },
